@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { PHASES } from '../lib/defaults'
-import { gameKind, giftOf, shownBalance, sortedPlayers, wonGift } from '../lib/logic'
+import { gameKind, giftOf, usesDraw, shownBalance, sortedPlayers, wonGift } from '../lib/logic'
 import { api, serverNow, useStore } from '../lib/store'
 import type { Game, GameKind, Player, Team } from '../lib/types'
 import { Avatar, Coin, Sheet, TeamTag } from '../lib/ui'
@@ -47,7 +47,7 @@ export function Flow() {
 }
 function GameEditor({ id, init, onClose }: { id: string; init: Game; onClose: () => void }) {
   const { run, ask } = useAdmin()
-  const [g, setG] = useState<Game>({ ...init, kind: gameKind(id, init) })
+  const [g, setG] = useState<Game>({ ...init, kind: gameKind(id, init), draw: usesDraw(id, init) })
   return (
     <Sheet onClose={onClose}><div className="space-y-3">
       <label className="block text-sm text-ink2">名<input className="field" value={g.name} onChange={(e) => setG({ ...g, name: e.target.value })} /></label>
@@ -58,6 +58,7 @@ function GameEditor({ id, init, onClose }: { id: string; init: Game; onClose: ()
       </div>
       <label className="block text-sm text-ink2">規則（玩法、計分、勝出）<textarea className="field py-2" rows={6} value={g.ruleText} onChange={(e) => setG({ ...g, ruleText: e.target.value })} /></label>
       {g.type === 'individual' && <label className="block text-sm text-ink2">喺網站玩<select className="field" value={g.kind} onChange={(e) => setG({ ...g, kind: e.target.value as GameKind })}><option value="none">唔係，現場玩</option><option value="reaction">神經反應力</option><option value="quiz">估歌 / 問答</option><option value="hunt">獎金賽 QR</option><option value="spy">誰是臥底音樂版</option><option value="photo">影相任務</option></select></label>}
+      {g.type === 'team' && <label className="flex gap-2 items-center"><input type="checkbox" checked={!!g.draw} onChange={(e) => setG({ ...g, draw: e.target.checked })} />每回合由網站每隊抽 1 人</label>}
       {g.type === 'individual' && <label className="flex gap-2 items-center"><input type="checkbox" checked={!!g.noRank} onChange={(e) => setG({ ...g, noRank: e.target.checked })} />唔計入個人賽排名參考</label>}
       <button className="btn-gold w-full" disabled={!g.name.trim()} onClick={() => run(async () => { await (id === 'new' ? api.addGame(g) : api.saveGame(id, g)); onClose() }, '已儲存')}>儲存</button>
       <div className="flex gap-2"><button className="btn flex-1" onClick={onClose}>取消</button>{id !== 'new' && <button className="btn-red" onClick={() => { onClose(); ask(`刪除「${g.name}」？`, () => api.deleteGame(id)) }}>刪除</button>}</div>

@@ -1,5 +1,5 @@
 /** 純計算，唔掂 Firebase，方便測試。 */
-import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root, SpyTopic, Team } from './types'
+import type { Choice, Draw, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root, SpyTopic, Team } from './types'
 
 export const nameKey = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ')
@@ -205,6 +205,17 @@ export function quizBoard(r: Root, now: number) {
     return { pid, p, score, right, last }
   }).sort((a, b) => b.score - a.score)
   return rows.map((a) => ({ ...a, rank: rows.filter((b) => b.score > a.score).length + 1 }))
+}
+
+// ── 團隊賽抽人 ──
+/** 真資料庫嘅 game 冇 draw 呢欄，預設嗰兩個用 id 認。 */
+export const usesDraw = (id: string | null | undefined, g: Game | undefined) => g?.type === 'team' && (g.draw ?? (id === 't2' || id === 't6'))
+export const teamOf = (r: Root, t: Team) => sortedPlayers(r).filter(([, p]) => p.team === t).map(([pid]) => pid)
+/** 未抽過嘅人先入圍；全隊都抽過（人少過回合）就由抽得最少嗰啲再抽。重抽唔會再中同一個。 */
+export function drawOne(members: string[], draws: Map<Draw> | undefined, round: number, team: Team, rand = Math.random): string | undefined {
+  const cur = draws?.[`r${round}`]?.[team], times = (p: string) => Object.entries(draws ?? {}).filter(([k, d]) => k !== `r${round}` && d[team] === p).length
+  const pool = members.length > 1 ? members.filter((p) => p !== cur) : members, min = Math.min(...pool.map(times)), ok = pool.filter((p) => times(p) === min)
+  return ok[Math.floor(rand() * ok.length)]
 }
 
 // ── 誰是臥底音樂版 ──

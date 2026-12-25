@@ -14,6 +14,7 @@ export interface Game {
   name: string; type: 'individual' | 'team'; rounds: number; ruleText: string; order: number
   noRank?: boolean // 唔計入個人賽排名（例如獎金賽）
   kind?: GameKind // 網站上玩嘅 game
+  draw?: boolean // 團隊賽：每回合由網站每隊抽 1 人
 }
 /** ts 可以係將來時間：手機到時先彈 toast 同更新餘額，等大螢幕動畫先行。 */
 export interface Ledger {
@@ -86,11 +87,14 @@ export interface Spy {
 }
 /** 影相任務：相喺 WhatsApp group，網站出題、倒數同記頭 3 名。idx 0 = 未開始。 */
 export interface Photo { run: string; gameId?: string | null; prompts: Map<string>; total: number; limit: number; idx: number; key: string; startAt?: number; endsAt?: number; wins?: Map<Map<number>> }
-/** 每個 game 嘅結果。ts = 已經定咗；撤回就 attempt + 1，等 ledger id 唔會撞。auto = 網站 game 自己派嘅。 */
-export interface GameResult { attempt: number; ts?: number; win?: Map<number>; team?: Team | 'tie'; mult?: number; ids?: Map<string>; auto?: boolean }
+/** 每回合抽中嘅人。at 之前大螢幕同手機都未揭。 */
+export interface Draw { red?: string; white?: string; at: number }
+/** 每個 game 嘅結果。ts = 已經定咗；撤回就 attempt + 1，等 ledger id 唔會撞。auto = 網站 game 自己派嘅；by = 每次派嘅獨立編號，database rules 靠佢擋重複。 */
+export interface GameResult { attempt: number; ts?: number; win?: Map<number>; team?: Team | 'tie'; mult?: number; ids?: Map<string>; auto?: boolean; by?: string }
 /** 獎項 / 隱藏獎金。ids: pid → ledger id；openAt 之前大螢幕未揭。 */
-export interface Award { attempt: number; name: string; openAt?: number; ids?: Map<string> }
+export interface Award { attempt: number; name: string; openAt?: number; ids?: Map<string>; by?: string }
 export interface Root {
+  draws?: Map<Map<Draw>> // gameId → r{回合}
   spyTopics?: Map<SpyTopic>; spy?: Spy; photoPrompts?: string; photo?: Photo
   results?: Map<GameResult>; awards?: Map<Award>
   questions?: Map<Question>; quiz?: Quiz

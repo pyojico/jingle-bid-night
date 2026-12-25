@@ -38,7 +38,7 @@ export default function Screen() {
         : kind === 'spy' && root.spy?.gameId === state.gameId && !settled ? <SpyScreen now={now} />
         : kind === 'photo' && root.photo?.gameId === state.gameId && !settled ? <PhotoScreen now={now} />
         : kind === 'hunt' && root.hunt ? <HuntScreen now={now} />
-        : p === 'individual' || p === 'team' ? (settled ? <GameResultView id={state.gameId!} /> : p === 'team' && root.games?.[state.gameId ?? ''] ? <TeamScreen /> : <GameView />)
+        : p === 'individual' || p === 'team' ? (settled ? <GameResultView id={state.gameId!} /> : p === 'team' && root.games?.[state.gameId ?? ''] ? <TeamScreen now={now} /> : <GameView />)
         : p === 'sealed' ? (state.sealedRound ? <SealedRound key={state.sealedRound} now={now} /> : <Catalog now={now} />)
         : p === 'unwrap' ? <Unwrap />
         : <OpenAuction />}

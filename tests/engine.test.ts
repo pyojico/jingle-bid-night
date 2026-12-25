@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth'
 import { connectDatabaseEmulator, getDatabase, onValue, ref, set } from 'firebase/database'
 import { createApi, type Api } from '../src/lib/api'
 import { SAMPLE_QUESTIONS } from '../src/lib/defaults'
 import { awardHint, gameDone, teamWins, cleanTitle, quizBoard, quizPhase, quizPoints, titleKey, bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
-import { photoBoard, podium, spyBoard, spyPhase, spyTally, spyVoters } from '../src/lib/logic'
+import { drawOne, usesDraw, photoBoard, podium, spyBoard, spyPhase, spyTally, spyVoters } from '../src/lib/logic'
 import type { Root } from '../src/lib/types'
 
 const NS = Date.now()
@@ -298,7 +298,11 @@ test('每局結果同獎項：派一次、×2、撤回再派、錢包撤回過�
   const [a, b, c] = await join(3), all = () => [a, b, c].map(bal)
   await mc.api.setTeam(a, 'red'); await mc.api.setTeam(b, 'red'); await mc.api.setTeam(c, 'white')
   await mc.api.setPhase('individual'); await mc.api.setGame('i3'); await synced()
-  const rs = await Promise.allSettled([mc.api.settleGame({ [a]: 1, [b]: 2 }, 2), ph[0].api.settleGame({ [c]: 1 }, 2)]); await synced()
+  // 同一毫秒撳：時間一樣都只可以成功一次
+  const same = async (f: () => Promise<unknown>[]) => { const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now()), l = f(); clock.mockRestore(); const r = await Promise.allSettled(l); await synced(); return r }
+  const rs = await same(() => [mc.api.settleGame({ [a]: 1, [b]: 2 }, 2), ph[0].api.settleGame({ [c]: 1 }, 2)])
+  const aw = await same(() => [mc.api.giveAward('a2', 'X', [a]), ph[0].api.giveAward('a2', 'X', [b])])
+  expect(aw.filter((r) => r.status === 'fulfilled').length).toBe(1); await mc.api.undoAward('a2'); await synced()
   expect(rs.filter((r) => r.status === 'fulfilled').length).toBe(1)
   await mc.api.undoGame('i3'); await synced(); expect(gameDone(mc.root(), 'i3', Date.now())).toBe(false)
   await mc.api.settleGame({ [a]: 1, [b]: 2 }, 2); await synced()
@@ -373,4 +377,26 @@ test('影相任務：出題、3/2/1 分、同分同名次、金色回合 ×2；�
   expect([0, 1, 2, 4].map((i) => bal(pids[i]))).toEqual([160, 200, 100, 160])
   await mc.api.setPhase('team'); await mc.api.setPlaying(true); await synced(); expect(mc.root().state!.playing).toBe(true)
   await mc.api.setGame('t2'); await synced(); expect(mc.root().state!.playing).toBeUndefined()
+})
+
+test('抽人：5 回合人人一次、兩部 admin 同時抽只算一次、重抽唔中同一個', async () => {
+  const pids = await join()
+  await Promise.all(pids.map((p, i) => mc.api.setTeam(p, i % 2 ? 'white' : 'red'))); await synced()
+  await mc.api.setPhase('team'); await synced(); await mc.api.setGame('t2'); await synced()
+  expect([usesDraw('t2', mc.root().games!.t2), usesDraw('t1', mc.root().games!.t1), usesDraw('t1', { ...mc.root().games!.t1, draw: true })]).toEqual([true, false, true])
+  const rs = await Promise.allSettled([mc.api.drawRound(1), ph[0].api.drawRound(1)]); await synced()
+  expect(rs.filter((r) => r.status === 'fulfilled').length).toBe(1); expect(mc.root().state!.playing).toBe(true)
+  const one = mc.root().draws!.t2.r1
+  await mc.api.drawRound(1, 'red'); await synced()
+  expect(mc.root().draws!.t2.r1.red).not.toBe(one.red); expect(mc.root().draws!.t2.r1.white).toBe(one.white)
+  await expect(mc.api.drawRound(3, 'red')).rejects.toThrow() // 未抽過冇得重抽
+  for (let n = 2; n <= 5; n++) { await mc.api.drawRound(n); await synced() }
+  const d = Object.values(mc.root().draws!.t2)
+  expect(new Set(d.map((x) => x.red))).toEqual(new Set(pids.filter((_, i) => !(i % 2)))); expect(new Set(d.map((x) => x.white))).toEqual(new Set(pids.filter((_, i) => i % 2)))
+  // 人少過回合：先抽晒一轉，再由頭抽
+  const m: any = {}; for (let n = 1; n <= 5; n++) m[`r${n}`] = { red: drawOne(['a', 'b', 'c'], m, n, 'red'), at: 0 }
+  expect(new Set([m.r1.red, m.r2.red, m.r3.red]).size).toBe(3); expect(m.r4.red).not.toBe(m.r5.red)
+  await mc.api.setGame('t6'); await synced(); await mc.api.drawRound(1); await synced(); expect(Object.keys(mc.root().draws!.t2).length).toBe(5) // 每個 game 各自計
+  await mc.api.clearDraws('t2'); await synced(); expect(mc.root().draws!.t2).toBeUndefined()
+  await mc.api.resetProgress(); await synced(); expect(mc.root().draws).toBeUndefined()
 })

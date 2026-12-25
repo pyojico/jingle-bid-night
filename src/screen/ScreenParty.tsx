@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { TEAM_INFO } from '../lib/defaults'
-import { gamesOf, photoBoard, photoPhase, roman, sortedPlayers, spyBoard, spyPhase, spyTally, spyVoters } from '../lib/logic'
+import { gamesOf, photoBoard, photoPhase, roman, sortedPlayers, spyBoard, spyPhase, spyTally, spyVoters, teamOf } from '../lib/logic'
 import { useStore } from '../lib/store'
-import type { Player } from '../lib/types'
+import type { Draw, Player, Team } from '../lib/types'
 import { Divider, secsLeft } from '../lib/ui'
 import { ruleRows } from '../player/Party'
 import { Av, En, T, Tally, vw } from './Screen'
@@ -37,10 +37,25 @@ export function PhotoScreen({ now }: { now: number }) {
     <Row>{Object.keys(w).sort((a, b) => w[a] - w[b]).map((p) => <Face key={p} p={root.players?.[p]} s={5.4} hot sub={`第 ${roman(w[p])} 名 +${4 - w[p]}`} />)}</Row>{ph === 'over' && <Scores rows={photoBoard(root)} />}</Wrap>
 }
 
-export function TeamScreen() {
+/** 每隊一格：未揭就快速轉人，揭咗就定格。下面細頭像 = 全隊，抽過嘅變暗。 */
+function DrawBoard({ d, all, now }: { d: Draw; all: Record<string, Draw>; now: number }) {
+  const { root } = useStore()
+  const open = now >= d.at
+  const side = (t: Team) => {
+    const l = teamOf(root, t), pid = open ? d[t] : l[Math.floor(now / 150) % l.length], used = (p: string) => Object.values(all).some((x) => x[t] === p && now >= x.at)
+    return (
+      <div key={t} className="flex flex-col items-center" style={{ gap: vw(1.4), width: vw(32) }}>
+        <div className={`rounded-card w-full flex flex-col items-center justify-center ${t === 'red' ? 'bg-redbg text-redfg' : 'bg-whitebg text-whitefg'}`} style={{ height: vw(19), gap: vw(0.8) }}>
+          <T s={1.8} className="font-serif">{t === 'red' ? '紅隊' : '白隊'}</T><div key={open ? 'o' : 's'} className={open ? 'a-pop' : 'opacity-70'}><T s={7} className="leading-none">{root.players?.[pid ?? '']?.avatar ?? '?'}</T><T s={4.4} className="font-serif font-semibold">{root.players?.[pid ?? '']?.name ?? '?'}</T></div></div>
+        <div className="flex" style={{ gap: vw(1) }}>{l.map((p) => <Av key={p} p={root.players?.[p]} s={3} dim={used(p)} />)}</div></div>)
+  }
+  return <div className="flex items-center" style={{ gap: vw(3) }}>{side('red')}<T s={4} className="font-serif text-goldhi">VS</T>{side('white')}</div>
+}
+export function TeamScreen({ now }: { now: number }) {
   const { root, state } = useStore()
-  const id = state.gameId!, g = root.games![id], list = gamesOf(root, 'team'), info = TEAM_INFO[id]
+  const id = state.gameId!, g = root.games![id], list = gamesOf(root, 'team'), info = TEAM_INFO[id], all = root.draws?.[id], d = all?.[`r${state.roundNo}`]
   const head = <En>Team Battle · {roman(list.findIndex(([x]) => x === id) + 1)} / {roman(list.length)}</En>
+  if (state.playing && d) return <Wrap key={`${id}${state.roundNo}`}>{head}<T s={3.4} className="font-serif">{g.name} · 第 {state.roundNo} / {g.rounds} 回合</T><DrawBoard d={d} all={all!} now={now} /></Wrap>
   if (state.playing) return <Wrap key={`${id}p`}>{head}<T s={9} className="a-pop font-serif font-semibold">{g.name}</T>{g.rounds > 1 && <T s={3.4} className="font-serif text-goldhi">第 {state.roundNo} / {g.rounds} 回合</T>}<Divider /><Tally s={5} /></Wrap>
   return <Wrap key={id}>{head}<T s={6} className="font-serif font-semibold">{g.name}</T><Tally />
     <div className="text-left" style={{ maxWidth: vw(78) }}>{[...ruleRows(g.ruleText), ...(info ? [['出場', info.who]] : [])].map(([k, v], i) => <div key={i} className="flex border-b border-line" style={{ gap: vw(2), padding: `${vw(1)} 0` }}><T s={2.2} className="font-serif text-goldhi shrink-0 w-[3em]">{k}</T><T s={2.2}>{v}</T></div>)}</div></Wrap>

@@ -1,9 +1,10 @@
 /** 「而家」：跟住環節自動轉內容，當晚基本上只需要睇呢頁。 */
 import { useState } from 'react'
 import { DEFAULT_AWARDS } from '../lib/defaults'
-import { awardHint, gameDone, gameKind, gamesOf, giftOf, isGolden, photoBoard, photoPhase, podium, roman, sortedPlayers, spyBoard, spyPhase, teamWins } from '../lib/logic'
+import { awardHint, gameDone, gameKind, gamesOf, giftOf, isGolden, photoBoard, photoPhase, podium, roman, sortedPlayers, teamOf, usesDraw, spyBoard, spyPhase, teamWins } from '../lib/logic'
 import { api, useNow, useStore } from '../lib/store'
 import type { Team } from '../lib/types'
+import { secsLeft } from '../lib/ui'
 import { Card, useAdmin } from './Admin'
 import { Auction, Choices, Sealed, Unwrap } from './AdminBids'
 import { PlayerGrid } from './AdminCore'
@@ -65,6 +66,7 @@ function GameNight() {
       </Card>
       {kind === 'reaction' ? <ReactionPanel on /> : kind === 'quiz' ? <QuizPanel on /> : kind === 'hunt' ? <HuntPanel on part="play" /> : <>
         {kind === 'spy' && !done && <SpyPanel key={root.spy?.run} />}{kind === 'photo' && !done && <PhotoPanel key={root.photo?.run} />}
+        {!solo && !done && usesDraw(id, g) && <DrawPanel id={id} />}
         {(done || !over || over()) && <Result key={`${id}${root.results?.[id]?.attempt ?? 0}`} id={id} solo={solo} init={init?.()} />}</>}
       <div className="grid grid-cols-2 gap-2">
         <button className={`btn ${state.view === 'rank' ? 'btn-on' : ''}`} disabled={busy} onClick={() => run(() => api.setView(state.view === 'rank' ? 'game' : 'rank'))}>大螢幕：{state.view === 'rank' ? '排名' : '遊戲'}</button>
@@ -72,6 +74,25 @@ function GameNight() {
           : <p className="text-sm text-ink2 self-center text-center">最後一個 game，完咗撳右上「下環節」</p>}
       </div>
     </>
+  )
+}
+
+function DrawPanel({ id }: { id: string }) {
+  const { root, state } = useStore()
+  const { run, busy, ask } = useAdmin()
+  const now = useNow(200)
+  const g = root.games![id], n = state.roundNo, all = root.draws?.[id], d = all?.[`r${n}`], wait = secsLeft(d?.at, now), nm = (p?: string) => root.players?.[p ?? '']?.name ?? '?'
+  const drawn = (t: Team, p: string) => Object.values(all ?? {}).some((x) => x[t] === p && now >= x.at)
+  const short = (['red', 'white'] as Team[]).filter((t) => teamOf(root, t).length < g.rounds), next = d ? n + 1 : n
+  return (
+    <Card title={`第 ${n} 回合抽人`}>
+      {d && <div className="grid grid-cols-2 gap-2">{(['red', 'white'] as Team[]).map((t) => <div key={t} className={`rounded-card p-3 text-center ${t === 'red' ? 'bg-redbg text-redfg' : 'bg-whitebg text-whitefg'}`}><p className="text-sm">{t === 'red' ? '紅隊' : '白隊'}</p><p className="font-serif text-2xl truncate">{wait ? '抽緊…' : nm(d[t])}</p></div>)}</div>}
+      {next <= g.rounds ? <button className="btn-gold w-full" disabled={busy || wait > 0} onClick={() => run(() => api.drawRound(next))}>{d ? `第 ${next} 回合，抽人` : `抽第 ${n} 回合`}</button> : !wait && <p className="text-sm text-ink2">回合抽晒，撳下面贏家。</p>}
+      {d && !wait && <div className="grid grid-cols-2 gap-2">{(['red', 'white'] as Team[]).map((t) => <button key={t} className="btn text-sm" disabled={busy || teamOf(root, t).length < 2} onClick={() => ask(`重抽${t === 'red' ? '紅' : '白'}隊？${nm(d[t])} 會放返入未抽名單。`, () => api.drawRound(n, t))}>重抽{t === 'red' ? '紅' : '白'}隊</button>)}</div>}
+      <p className="text-sm text-ink2">未抽：{(['red', 'white'] as Team[]).map((t) => `${t === 'red' ? '紅' : '白'} ${teamOf(root, t).filter((p) => !drawn(t, p)).map(nm).join('、') || '冇'}`).join('；')}</p>
+      {short.length > 0 && <p className="text-xs text-ink3">{short.map((t) => (t === 'red' ? '紅隊' : '白隊')).join('、')}唔夠 {g.rounds} 人，全部抽過之後會再抽多次。</p>}
+      {all && <button className="btn w-full text-sm" disabled={busy} onClick={() => ask('清走所有抽籤，由第 1 回合抽過？', () => api.clearDraws(id))}>由頭抽過</button>}
+    </Card>
   )
 }
 

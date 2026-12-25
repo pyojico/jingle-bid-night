@@ -46,11 +46,11 @@ export const DEFAULT_GAMES: Map<Game> = {
 /** 團隊賽待機頁：邊個出場、要準備咩。規則文字用返 game 自己嘅 ruleText，喺 admin 改到。 */
 export const TEAM_INFO: Map<{ who: string; prep: string }> = {
   t1: { who: '全隊接力', prep: '排好次序，每人拋一次就換人' },
-  t2: { who: 'MC 抽人，抽過唔再抽', prep: '準備手機前鏡頭同木棍' },
+  t2: { who: '網站每回合每隊抽 1 人，抽過唔再抽', prep: '準備手機前鏡頭同木棍' },
   t3: { who: '自己派：描述者同表演者', prep: '每隊諗定 2 組人' },
   t4: { who: '全隊分工，每人負責 4 格', prep: '分好邊個記第幾格' },
   t5: { who: '自己派：每次 1 人戴帽', prep: '諗定兩次由邊個影' },
-  t6: { who: 'MC 抽人，每回合每隊 1 個', prep: '收埋手機同手錶' },
+  t6: { who: '網站每回合每隊抽 1 人，抽過唔再抽', prep: '收埋手機同手錶' },
   t7: { who: '自己分配 5 個小遊戲', prep: '諗定邊個做邊樣' },
   t8: { who: '全部人圍圈', prep: '戴好焗爐手套' },
 }

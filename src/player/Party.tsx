@@ -63,9 +63,22 @@ export function PhotoPage({ pid, now }: { pid: string; now: number }) {
 
 /** ruleText 每行「玩法：…」拆開標題同內容，MC 改咗字都跟到。 */
 export const ruleRows = (t: string): [string, string][] => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^([^：:]{1,4})[：:]\s*(.+)$/.exec(l); return m ? [m[1], m[2]] : ['', l] })
-export function TeamPage({ pid }: { pid: string }) {
+/** 抽中自己：就算開緊個人檔案都彈出嚟。 */
+export function DrawPop({ pid, now }: { pid: string; now: number }) {
   const { root, state } = useStore()
-  const id = state.gameId!, g = root.games![id], list = gamesOf(root, 'team'), team = root.players?.[pid]?.team, res = root.results?.[id], info = TEAM_INFO[id]
+  const [seen, setSeen] = useState(0)
+  const d = state.phase === 'team' && state.playing ? root.draws?.[state.gameId ?? '']?.[`r${state.roundNo}`] : undefined, team = d?.red === pid ? 'red' : d?.white === pid ? 'white' : null
+  // 45 秒後唔再彈，費事重新整理網頁又見到舊嘢
+  if (!d || !team || now < d.at || now > d.at + 45000 || seen === d.at) return null
+  const vs = root.players?.[d[team === 'red' ? 'white' : 'red'] ?? '']?.name ?? '?'
+  return (
+    <button onClick={() => setSeen(d.at)} className={`a-fade fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 ${team === 'red' ? 'bg-redbg text-redfg' : 'bg-whitebg text-whitefg'}`}>
+      <span className="en text-sm">Round {roman(state.roundNo)}</span><span className="a-pop font-serif font-semibold text-5xl">抽中你！</span><span className="font-serif text-2xl">對手：{vs}</span><span className="text-sm">出去準備，撳一下收埋</span></button>
+  )
+}
+export function TeamPage({ pid, now }: { pid: string; now: number }) {
+  const { root, state } = useStore()
+  const id = state.gameId!, g = root.games![id], list = gamesOf(root, 'team'), team = root.players?.[pid]?.team, d = root.draws?.[id]?.[`r${state.roundNo}`], res = root.results?.[id], info = TEAM_INFO[id]
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [id, state.playing])
   const head = <><p className="en text-xs text-gold">Team Battle {roman(list.findIndex(([x]) => x === id) + 1)} / {roman(list.length)}</p><h2 className="font-serif font-semibold text-4xl leading-tight">{g.name}</h2></>
@@ -76,7 +89,7 @@ export function TeamPage({ pid }: { pid: string }) {
       <p className="text-ink2">{res.team === 'tie' ? '今局冇派幣' : res.team === team ? '٩(◕‿◕)۶' : '下一局追返'}</p></div>)
   if (state.playing) return (
     <div className="my-auto text-center space-y-6 a-fade" key={`${id}p`}>{head}<p className="a-pop font-serif text-3xl text-goldhi">進行中</p>
-      {g.rounds > 1 && <p className="text-ink2">第 {state.roundNo} / {g.rounds} 回合</p>}<Divider /><p className="text-xl flex items-center justify-center gap-2">為 <TeamTag team={team} className="text-base px-3 py-1" /> 隊打氣！</p>
+      {g.rounds > 1 && <p className="text-ink2">第 {state.roundNo} / {g.rounds} 回合</p>}{d && (now < d.at ? <p className="a-shuffle text-2xl text-goldhi">抽緊…</p> : <p className="font-serif text-2xl flex items-center justify-center gap-3"><TeamTag team="red" />{root.players?.[d.red ?? '']?.name ?? '?'}<span className="text-ink3 text-base">對</span>{root.players?.[d.white ?? '']?.name ?? '?'}<TeamTag team="white" /></p>)}<Divider /><p className="text-xl flex items-center justify-center gap-2">為 <TeamTag team={team} className="text-base px-3 py-1" /> 隊打氣！</p>
       <button className="btn w-full" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收埋規則' : '◈ 睇規則'}</button>{open && rows}</div>)
   return (
     <div className="my-auto text-center space-y-5 a-fade" key={id}>{head}

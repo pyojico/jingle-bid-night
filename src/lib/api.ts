@@ -4,13 +4,14 @@
  */
 import { get, increment, push, ref, remove, runTransaction, set, update, type Database } from 'firebase/database'
 import { AVATARS, DEFAULT_CONFIG, DEFAULT_GAMES, DEFAULT_STATE, PHASES } from './defaults'
-import { cleanName, eligible, gamesOf, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift, DANCE_SEC, SPY_LEAD, spyGroups, sortedTopics, VOTE_SEC } from './logic'
-import type { Config, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Question, Root, Song, SpyTopic, State, Team, Where } from './types'
+import { cleanName, eligible, gamesOf, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift, DANCE_SEC, SPY_LEAD, spyGroups, sortedTopics, VOTE_SEC, drawOne, teamOf } from './logic'
+import type { Config, Draw, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Question, Root, Song, SpyTopic, State, Team, Where } from './types'
 
 export interface Entry { id?: string; pid: string; delta: number; reason: string; ts?: number; kind?: 'coin' | 'win'; refId?: string; undoOf?: string }
 export class UserError extends Error {}
 const nonce = () => Math.random().toString(36).slice(2, 12)
 export const BID_STEP = 900
+export const DRAW_MS = 3000 // 抽人動畫
 /** 12 個字，唔用易混淆字母。 */
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('')
 
@@ -48,14 +49,14 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
     for (const pid in sum) if (sum[pid]) u[`players/${pid}/balance`] = increment(sum[pid])
     return { u, clamped }
   }
-  const autoResult = () => { const id = st().gameId; return id && !getRoot().results?.[id]?.ts ? { [`results/${id}`]: { attempt: getRoot().results?.[id]?.attempt ?? 0, ts: now(), auto: true } } : {} }
+  const autoResult = () => { const id = st().gameId; return id && !getRoot().results?.[id]?.ts ? { [`results/${id}`]: { attempt: getRoot().results?.[id]?.attempt ?? 0, ts: now(), by: nonce(), auto: true } } : {} }
   /** 退返一批交易；已經喺錢包撤回過嘅就跳過。 */
   function refund(ids: Record<string, string> | undefined, u: Record<string, unknown>) {
     const r = getRoot(), back: Entry[] = []
     for (const [pid, id] of Object.entries(ids ?? {})) {
       const e = r.ledger?.[id]
       if (!e || e.undone || !r.players?.[pid]) continue
-      back.push({ id: `${id}_undo`, pid, delta: -e.amount, reason: `撤回：${e.reason}`, undoOf: id })
+      back.push({ id: `${id}_undo`, pid, delta: -e.amount, reason: `撤回：${e.reason}`, undoOf: id, ts: Math.max(now(), e.ts) }) // 原本嗰筆未揭，撤回都未揭
       u[`ledger/${id}/undone`] = true
     }
     return write(money(back, u).u)
@@ -175,6 +176,26 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       if (!win.length) throw new UserError('冇人有成績')
       await write(money(win.map((b) => ({ id: `react_${x.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'reaction/paid': true, ...autoResult() }).u)
     },
+
+    // ── 團隊賽抽人 ──
+    /** 抽第 n 回合；redo = 只重抽嗰隊。用 transaction，兩部 admin 同時撳都只會抽一次。 */
+    async drawRound(round: number, redo?: Team) {
+      const id = st().gameId, r = getRoot(), red = teamOf(r, 'red'), white = teamOf(r, 'white')
+      if (!id) throw new UserError('揀個 game 先')
+      if (redo && !r.draws?.[id]?.[`r${round}`]) throw new UserError('今回合未抽')
+      if (!red.length || !white.length) throw new UserError('兩隊都要有人，去「玩家」分隊先')
+      const at_ = now() + DRAW_MS, k = `r${round}`
+      const res = await runTransaction(at(`draws/${id}`), (cur: Record<string, Draw> | null) => {
+        const all = cur ?? {}, old = all[k]
+        if (!!old !== !!redo) return cur === null && redo ? cur : undefined
+        const next: Draw = old && redo ? { ...old, at: at_, [redo]: drawOne(redo === 'red' ? red : white, all, round, redo) }
+          : { red: drawOne(red, all, round, 'red'), white: drawOne(white, all, round, 'white'), at: at_ }
+        return { ...all, [k]: next }
+      }, { applyLocally: false })
+      if (!res.committed) throw new UserError('今回合已經抽咗')
+      await write({ 'state/roundNo': round, 'state/playing': true, 'state/view': 'game' })
+    },
+    clearDraws: (id: string) => write({ [`draws/${id}`]: null, 'state/roundNo': 1 }),
 
     // ── 誰是臥底音樂版 ──
     addTopics(ts: Omit<SpyTopic, 'order'>[]) {
@@ -342,7 +363,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
         : Object.entries(win as Record<string, number>).map(([pid, k]) => ({ pid, delta: [50, 30, 20][k - 1] * mult, reason: `${g.name} · 第 ${['I', 'II', 'III'][k - 1]} 名${mult > 1 ? ` ×${mult}` : ''}` }))
       if (team !== 'tie' && !list.length) throw new UserError(team ? '呢隊冇人，去「玩家」分隊先' : '揀得獎人先')
       await write(money(list.map((e) => ({ ...e, id: lid(e.pid) })), {
-        [`results/${id}`]: { attempt, ts: now(), mult, ...(team ? { team } : { win }), ids: Object.fromEntries(list.map((e) => [e.pid, lid(e.pid)])) },
+        [`results/${id}`]: { attempt, ts: now(), by: nonce(), mult, ...(team ? { team } : { win }), ids: Object.fromEntries(list.map((e) => [e.pid, lid(e.pid)])) },
         'state/rulesOpen': false, 'state/view': 'game', 'state/playing': null,
       }).u)
     },
@@ -363,7 +384,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       if (!pids.length) throw new UserError('揀得獎人先')
       const lid = (pid: string) => `award_${id}_${attempt}_${pid}`
       await write(money(pids.map((pid) => ({ id: lid(pid), pid, delta: 30, reason: name, ts: openAt })), {
-        [`awards/${id}`]: { attempt, name, openAt, ids: Object.fromEntries(pids.map((p) => [p, lid(p)])) }, 'state/award': id,
+        [`awards/${id}`]: { attempt, name, openAt, by: nonce(), ids: Object.fromEntries(pids.map((p) => [p, lid(p)])) }, 'state/award': id,
       }).u)
     },
     async undoAward(id: string) {
@@ -576,7 +597,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
     /** 綵排完用：保留玩家、隊伍、裝置同禮物登記，其他由頭嚟過。 */
     resetProgress() {
       const r = getRoot(), c = cfg(), ledger: Record<string, unknown> = {}
-      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null, spy: null, photo: null, results: null, awards: null }
+      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null, draws: null, spy: null, photo: null, results: null, awards: null }
       for (const pid in r.players ?? {}) { u[`players/${pid}/balance`] = c.startCoins; const [i, e] = startEntry(pid, c.startCoins); ledger[i] = e }
       for (const k in r.gifts ?? {}) {
         u[`gifts/${k}/status`] = 'open'

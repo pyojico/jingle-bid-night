@@ -6,7 +6,7 @@ import type { Ledger, Player } from '../lib/types'
 import { Avatar, Coin, Divider, Msg, Sheet, TeamTag, useRun } from '../lib/ui'
 import { ChoicePage, SealedPage } from './Bidding'
 import { ClaimPop, HuntPage, ReactionPage, useAutoCash, useClaim } from './Games'
-import { PhotoPage, SpyPage, TeamPage } from './Party'
+import { DrawPop, PhotoPage, SpyPage, TeamPage } from './Party'
 import Profile from './Profile'
 import QuizPage from './Quiz'
 
@@ -100,12 +100,13 @@ export function Room({ pid, p, extra }: { pid: string; p: Player; extra?: (go: (
           : kind === 'hunt' && root.hunt ? <HuntPage pid={pid} now={now} go={go} />
           : spy ? <SpyPage pid={pid} now={now} />
           : photo ? <PhotoPage pid={pid} now={now} />
-          : state.phase === 'team' && root.games?.[state.gameId ?? ''] ? <TeamPage pid={pid} />
+          : state.phase === 'team' && root.games?.[state.gameId ?? ''] ? <TeamPage pid={pid} now={now} />
           : <Home />}
       </main>
       {extra?.(go)}
       <RulesPopup pid={pid} />
       <Toasts pid={pid} now={now} />
+      <DrawPop pid={pid} now={now} />
       <TeamPop pid={pid} p={p} />
       {claim && <ClaimPop claim={claim} onClose={close} />}
     </>
