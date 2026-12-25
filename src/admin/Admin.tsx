@@ -1,15 +1,14 @@
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PHASES, phaseInfo } from '../lib/defaults'
-import { hash } from '../lib/hash'
 import { activeKind, choiceStatus } from '../lib/logic'
 import { api, serverNow, useNow, useStore, useWakeLock } from '../lib/store'
-import { Divider, Msg, Sheet, useRun } from '../lib/ui'
+import { Msg, Sheet, useRun } from '../lib/ui'
 import { Auction, Choices, Sealed, Unwrap } from './AdminBids'
 import { Flow, Players, Settings, Wallet } from './AdminCore'
 import { Games } from './AdminGames'
+import McGate from './McGate'
 import { useAutoCash } from '../player/Games'
 
-declare const __ADMIN_HASH__: string
 interface Ctx { run: (f: () => unknown, ok?: string) => Promise<boolean>; busy: boolean; ask: (text: string, f: () => unknown, ok?: string) => void; say: (t: string, bad?: boolean) => void }
 const C = createContext<Ctx>(null as any)
 export const useAdmin = () => useContext(C)
@@ -19,20 +18,8 @@ export const Card = ({ title, children, right }: { title?: string; children: Rea
 
 const TABS = [['flow', '流程'], ['game', '遊戲'], ['wallet', '錢包'], ['auction', '明拍'], ['choice', '2 選 1'], ['sealed', '暗拍'], ['unwrap', '拆禮物'], ['players', '玩家'], ['settings', '設定']] as const
 type Tab = (typeof TABS)[number][0]
-const store = { get: () => { try { return localStorage.getItem('admin') } catch { return null } }, set: (v: string) => { try { localStorage.setItem('admin', v) } catch { /* 私隱模式 */ } } }
-
 export default function Admin() {
-  const [ok, setOk] = useState(() => store.get() === __ADMIN_HASH__)
-  const [v, setV] = useState(''), [bad, setBad] = useState(false)
-  if (ok) return <Panel />
-  const go = (e: FormEvent) => { e.preventDefault(); if (hash(v) === __ADMIN_HASH__) { store.set(__ADMIN_HASH__); setOk(true) } else setBad(true) }
-  return (
-    <form onSubmit={go} className="min-h-dvh mx-auto max-w-xs flex flex-col justify-center gap-5 p-6 text-center">
-      <h1 className="en text-xl">MC Only</h1><Divider />
-      <input className="field text-center" type="password" aria-label="Passcode" placeholder="Passcode" value={v} onChange={(e) => { setV(e.target.value); setBad(false) }} />
-      {bad && <p className="text-redfg text-sm">唔啱，再試</p>}<button className="btn-gold">入場</button>
-    </form>
-  )
+  return <McGate><Panel /></McGate>
 }
 
 function Panel() {
@@ -64,8 +51,9 @@ function Panel() {
           <div className="flex-1 min-w-0 text-center"><p className="font-serif text-lg truncate">{i + 1}. {phaseInfo(state.phase).name}</p><p className="text-xs text-ink2 truncate">{(state.phase === 'individual' || state.phase === 'team') && game ? game.name : phaseInfo(state.phase).sub}</p></div>
           <button className="btn btn-on shrink-0" disabled={i >= PHASES.length - 1 || busy} onClick={() => step(1)}>下一步</button>
         </div>
-        <nav className="mx-auto max-w-4xl grid grid-cols-5 sm:grid-cols-9 px-2 py-2">
+        <nav className="mx-auto max-w-4xl grid grid-cols-5 sm:grid-cols-10 px-2 py-2">
           {TABS.map(([id, name]) => <button key={id} aria-current={tab === id} onClick={() => setTab(id)} className={`min-h-[40px] text-sm border-b-2 ${tab === id ? 'border-gold text-goldhi' : 'border-transparent text-ink2'}`}>{name}{hint === id && tab !== id ? ' ✦' : ''}</button>)}
+          <a href="/test" target="_blank" rel="noreferrer" className="min-h-[40px] text-sm flex items-center justify-center text-ink2">試玩 ↗</a>
         </nav>
       </header>
       {reqs.map(([pid]) => (

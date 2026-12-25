@@ -29,7 +29,7 @@ const g = (type: Game['type'], order: number, name: string, rounds: number, rule
   ({ type, order, name, rounds, ruleText, noRank, kind })
 export const DEFAULT_GAMES: Map<Game> = {
   i1: g('individual', 1, '神經反應力', 5, '玩法：手機由紅轉綠即刻撳。\n計分：偷步當 999ms，玩 5 回合。\n勝出：平均反應時間最快。', false, 'reaction'),
-  i2: g('individual', 2, '精選估歌王', 1, '玩法：每部手機播 30 秒試聽，4 選 1。\n計分：答啱先有分，越快越高分。\n勝出：總分最高。'),
+  i2: g('individual', 2, '精選估歌王', 1, '玩法：每部手機播 30 秒試聽，4 選 1。\n計分：答啱先有分，越快越高分。\n勝出：總分最高。', false, 'quiz'),
   i3: g('individual', 3, '影相任務（金色回合）', 1, '玩法：按指令影相。\n計分：每條指令最快頭 3 名有分。\n勝出：總分最高；今個 game 幣 ×2。'),
   i4: g('individual', 4, '誰是臥底音樂版', 2, '玩法：每輪 5 人戴耳機跳舞，1 個臥底聽唔同歌，其他人投票。\n勝出：臥底得票最多先算被捉。'),
   i5: g('individual', 5, '獎金賽', 1, '玩法：喺場地周圍搵 QR／信封，有幣亦有炸彈。\n規則：踩炸彈獎金池清零，可以隨時收手。\n今個 game 唔計個人排名。', true, 'hunt'),
@@ -42,6 +42,17 @@ export const DEFAULT_GAMES: Map<Game> = {
   t7: g('team', 7, '三項鐵人', 1, '玩法：5 個小遊戲連環挑戰。\n勝出：最快完成嗰隊。'),
   t8: g('team', 8, '暴力拆禮物', 1, '玩法：全部人圍圈，戴焗爐手套拆多層禮物。\n規則：擲骰擲到指定結果就換人。\n勝出：拆開最後一層嗰隊。'),
 }
+
+export const SAMPLE_QUESTIONS = ([
+  ['聖誕老人邊隻馴鹿有紅鼻？', 'Rudolph', 'Dasher', 'Comet', 'Blitzen'],
+  ['《平安夜》Silent Night 原文係邊種語言？', '德文', '英文', '法文', '拉丁文'],
+  ['「Feliz Navidad」係邊種語言嘅聖誕快樂？', '西班牙文', '意大利文', '葡萄牙文', '法文'],
+  ['電影《Home Alone》個小主角叫咩名？', 'Kevin', 'Buzz', 'Harry', 'Marv'],
+  ['12 月 26 日叫咩日？', 'Boxing Day', 'Black Friday', 'Good Friday', 'Labour Day'],
+  ['喺澳洲過聖誕節係咩季節？', '夏天', '冬天', '春天', '秋天'],
+  ['《The Twelve Days of Christmas》第 5 日收到咩？', '金戒指', '天鵝', '法國母雞', '鵪鶉'],
+  ['電影入面嘅聖誕怪傑 Grinch 係咩色？', '綠色', '藍色', '紅色', '紫色'],
+] as string[][]).map(([text, answer, ...wrong]) => ({ type: 'text' as const, text, answer, wrong }))
 
 export interface OptionText { title: string; cond: string; reward: string }
 export function choiceText(n: number, threshold: number): { title: string; A: OptionText; B: OptionText } {

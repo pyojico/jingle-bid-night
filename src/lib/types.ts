@@ -9,7 +9,7 @@ export interface Player {
   name: string; nameKey: string; avatar: string; team?: Team | null
   balance: number; deviceUid?: string | null; createdAt: number
 }
-export type GameKind = 'none' | 'reaction' | 'hunt'
+export type GameKind = 'none' | 'reaction' | 'hunt' | 'quiz'
 export interface Game {
   name: string; type: 'individual' | 'team'; rounds: number; ruleText: string; order: number
   noRank?: boolean // 唔計入個人賽排名（例如獎金賽）
@@ -62,7 +62,19 @@ export interface Hunt {
   run: string; startedAt: number; endsAt: number
   claims?: Map<{ pid: string; ts: number; pool: number }>; pool?: Map<HuntPlayer>
 }
+export interface Song { trackId: number; title: string; artist: string; url: string; art?: string }
+/** 題庫。歌曲題 answer = 歌名；開場嗰陣先洗亂選項。 */
+export interface Question { type: 'song' | 'text'; text: string; answer: string; wrong: string[]; order: number; song?: Song }
+export interface QuizItem { type: 'song' | 'text'; text: string; options: string[]; answer: number; song?: Song }
+export type Where = 'phone' | 'screen' | 'both'
+/** idx 0 = 開場（測試聲音）；key = 'q' + idx。 */
+export interface Quiz {
+  run: string; gameId?: string | null; total: number; limit: number; where: Where; items: Map<QuizItem>
+  idx: number; key: string; startAt?: number; endsAt?: number
+  answers?: Map<Map<{ option: number; ms: number }>>; sound?: Map<true>; paid?: boolean
+}
 export interface Root {
+  questions?: Map<Question>; quiz?: Quiz
   reaction?: Reaction; qr?: Map<QrItem>; hunt?: Hunt
   config?: Config; state?: State; games?: Map<Game>; players?: Map<Player>
   deviceRequests?: Map<{ uid: string; ts: number }>; presence?: Map<Map<true>>; ready?: Map<true>

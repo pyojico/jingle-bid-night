@@ -7,6 +7,7 @@ import PlayerApp from './player/PlayerApp'
 
 const Screen = lazy(() => import('./screen/Screen'))
 const Admin = lazy(() => import('./admin/Admin'))
+const Play = lazy(() => import('./play/Play'))
 
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
@@ -15,6 +16,7 @@ createRoot(document.getElementById('root')!).render(
         <Routes>
           <Route path="/screen" element={<Screen />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/test" element={<Play />} />
           <Route path="*" element={<PlayerApp />} />
         </Routes>
       </Suspense>

@@ -48,6 +48,15 @@
           ".validate": "data.exists() ? data.child('pid').val() === newData.child('pid').val() : now <= root.child('hunt/endsAt').val() + 800"
         }
       }
+    },
+    "quiz": {
+      "answers": {
+        "$k": {
+          "$pid": {
+            ".validate": "!data.exists() && $k === root.child('quiz/key').val() && now >= root.child('quiz/startAt').val() - 500 && now <= root.child('quiz/endsAt').val() + 800 && newData.child('option').isNumber() && newData.child('option').val() >= 0 && newData.child('option').val() <= 3 && newData.child('ms').isNumber() && newData.child('ms').val() >= 0"
+          }
+        }
+      }
     }
   }
 }

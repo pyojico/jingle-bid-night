@@ -7,6 +7,7 @@ import { useNow, useStore, useWakeLock } from '../lib/store'
 import type { Opt, Player, Team } from '../lib/types'
 import { Avatar, Divider, secsLeft } from '../lib/ui'
 import { HuntScreen, ReactionScreen } from './ScreenGames'
+import { QuizScreen } from './ScreenQuiz'
 
 /** 全部用 vw / vh 計，16:9 幾大個芒都一樣。 */
 export const vw = (n: number) => `min(${n}vw, ${(n * 16) / 9}vh)`
@@ -31,6 +32,7 @@ export default function Screen() {
         : c ? <Choice n={c} now={now} />
         : p === 'results' || ((p === 'individual' || p === 'team') && state.view === 'rank') ? <Ranking now={now} />
         : kind === 'reaction' && root.reaction ? <ReactionScreen now={now} />
+        : kind === 'quiz' && root.quiz && root.quiz.gameId === state.gameId ? <QuizScreen now={now} />
         : kind === 'hunt' && root.hunt ? <HuntScreen now={now} />
         : p === 'individual' || p === 'team' ? <GameView />
         : p === 'sealed' ? (state.sealedRound ? <SealedRound key={state.sealedRound} now={now} /> : <Catalog now={now} />)

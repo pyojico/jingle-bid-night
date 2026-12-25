@@ -1,5 +1,5 @@
 /** 純計算，唔掂 Firebase，方便測試。 */
-import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Root } from './types'
+import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root } from './types'
 
 export const nameKey = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ')
@@ -128,7 +128,7 @@ export function sealedPlan(r: Root, rand = Math.random): Plan {
 // ── 網站 game ──
 /** 真資料庫嘅 game 列表可能係 M1 寫入，冇 kind；預設嗰兩個用 id 認。 */
 export const gameKind = (id: string | null | undefined, g: Game | undefined): GameKind =>
-  !g ? 'none' : g.kind ?? (id === 'i1' ? 'reaction' : id === 'i5' ? 'hunt' : 'none')
+  !g ? 'none' : g.kind ?? (id === 'i1' ? 'reaction' : id === 'i2' ? 'quiz' : id === 'i5' ? 'hunt' : 'none')
 export const activeKind = (r: Root): GameKind =>
   r.state?.phase === 'individual' ? gameKind(r.state.gameId, r.games?.[r.state.gameId ?? '']) : 'none'
 
@@ -166,3 +166,43 @@ export function huntStatus(r: Root, now: number): 'idle' | 'live' | 'over' {
   return !r.hunt ? 'idle' : now < r.hunt.endsAt ? 'live' : 'over'
 }
 export const bombsLeft = (r: Root) => Object.entries(r.qr ?? {}).filter(([t, q]) => q.type === 'bomb' && !r.hunt?.claims?.[t]).length
+
+// ── 問答 / 估歌王 ──
+const shuffle = <T,>(a: T[], rand: () => number): T[] => {
+  const o = [...a]
+  for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [o[i], o[j]] = [o[j], o[i]] }
+  return o
+}
+export const sortedQuestions = (r: Root): [string, Question][] =>
+  Object.entries(r.questions ?? {}).sort((a, b) => a[1].order - b[1].order || (a[0] < b[0] ? -1 : 1))
+export const makeItem = (q: Question, rand = Math.random): QuizItem => {
+  const options = shuffle([q.answer, ...q.wrong], rand)
+  return { type: q.type, text: q.text, options, answer: options.indexOf(q.answer), ...(q.song ? { song: q.song } : {}) }
+}
+/** 去走 (Live)、- Remastered 呢啲尾巴，用嚟顯示同分辨係咪同一首。 */
+export const cleanTitle = (s: string) => s.replace(/\s*[([（【].*?[)\]）】]/g, '').replace(/\s+[-–—]\s+.*$/, '').trim() || s.trim()
+export const titleKey = (s: string) => cleanTitle(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+export function quizPhase(r: Root, now: number): 'none' | 'lobby' | 'ready' | 'open' | 'reveal' {
+  const q = r.quiz
+  if (!q) return 'none'
+  if (!q.idx || !q.startAt || !q.endsAt) return 'lobby'
+  if (now < q.startAt) return 'ready'
+  const all = Object.keys(r.players ?? {})
+  // 鎖答案後等 0.6 秒先揭，最後一個人先睇到自己鎖定
+  return now > q.endsAt + 600 || (all.length > 0 && all.every((p) => q.answers?.[q.key]?.[p])) ? 'reveal' : 'open'
+}
+/** 答啱 500–1000 分，越快越高；答錯或者冇答 0 分。 */
+export const quizPoints = (ok: boolean, ms: number, limitSec: number) =>
+  ok ? Math.round(1000 - 500 * Math.min(1, Math.max(0, ms / (limitSec * 1000)))) : 0
+export function quizBoard(r: Root, now: number) {
+  const q = r.quiz, n = !q ? 0 : quizPhase(r, now) === 'reveal' ? q.idx : Math.max(0, q.idx - 1)
+  const rows = sortedPlayers(r).map(([pid, p]) => {
+    let score = 0, right = 0, last = 0
+    for (let i = 1; i <= n; i++) {
+      const a = q!.answers?.[`q${i}`]?.[pid], ok = !!a && a.option === q!.items[`q${i}`]?.answer
+      last = quizPoints(ok, a?.ms ?? 0, q!.limit); score += last; if (ok) right++
+    }
+    return { pid, p, score, right, last }
+  }).sort((a, b) => b.score - a.score)
+  return rows.map((a) => ({ ...a, rank: rows.filter((b) => b.score > a.score).length + 1 }))
+}

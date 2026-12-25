@@ -69,7 +69,7 @@ function GameEditor({ id, init, onClose }: { id: string; init: Game; onClose: ()
         <label className="text-sm text-ink2">次序<input className="field" type="number" value={g.order} onChange={(e) => setG({ ...g, order: +e.target.value })} /></label>
       </div>
       <label className="block text-sm text-ink2">規則（玩法、計分、勝出）<textarea className="field py-2" rows={6} value={g.ruleText} onChange={(e) => setG({ ...g, ruleText: e.target.value })} /></label>
-      {g.type === 'individual' && <label className="block text-sm text-ink2">喺網站玩<select className="field" value={g.kind} onChange={(e) => setG({ ...g, kind: e.target.value as GameKind })}><option value="none">唔係，現場玩</option><option value="reaction">神經反應力</option><option value="hunt">獎金賽 QR</option></select></label>}
+      {g.type === 'individual' && <label className="block text-sm text-ink2">喺網站玩<select className="field" value={g.kind} onChange={(e) => setG({ ...g, kind: e.target.value as GameKind })}><option value="none">唔係，現場玩</option><option value="reaction">神經反應力</option><option value="quiz">估歌 / 問答</option><option value="hunt">獎金賽 QR</option></select></label>}
       {g.type === 'individual' && <label className="flex gap-2 items-center"><input type="checkbox" checked={!!g.noRank} onChange={(e) => setG({ ...g, noRank: e.target.checked })} />唔計入個人賽排名參考</label>}
       <button className="btn-gold w-full" disabled={!g.name.trim()} onClick={() => run(async () => { await (id === 'new' ? api.addGame(g) : api.saveGame(id, g)); onClose() }, '已儲存')}>儲存</button>
       <div className="flex gap-2"><button className="btn flex-1" onClick={onClose}>取消</button>{id !== 'new' && <button className="btn-red" onClick={() => { onClose(); ask(`刪除「${g.name}」？`, () => api.deleteGame(id)) }}>刪除</button>}</div>

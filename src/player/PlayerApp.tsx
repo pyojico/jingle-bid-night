@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AVATARS, phaseInfo } from '../lib/defaults'
-import { activeKind, giftOf, phaseChoice, reactionDone, shownBalance } from '../lib/logic'
+import { activeKind, giftOf, phaseChoice, quizPhase, reactionDone, shownBalance } from '../lib/logic'
 import { api, serverNow, useNow, usePresence, useStore, useWakeLock } from '../lib/store'
 import type { Ledger, Player } from '../lib/types'
 import { Avatar, Coin, Divider, Msg, Sheet, TeamTag, useRun } from '../lib/ui'
 import { ChoicePage, SealedPage } from './Bidding'
 import { ClaimPop, HuntPage, ReactionPage, useAutoCash, useClaim } from './Games'
 import Profile from './Profile'
+import QuizPage from './Quiz'
 
 export default function PlayerApp() {
   const { root, uid, connected } = useStore()
@@ -59,13 +60,16 @@ function Login() {
   )
 }
 
-function Room({ pid, p }: { pid: string; p: Player }) {
+/** extra：試玩頁喺畫面底加嘢用。 */
+export function Room({ pid, p, extra }: { pid: string; p: Player; extra?: (go: (tok: string) => void) => ReactNode }) {
   const { root, state } = useStore()
   const now = useNow()
   const [profile, setProfile] = useState(false)
   const gift = giftOf(root, pid)
   const [justGot, setJustGot] = useState<number | null>(null)
   const choice = phaseChoice(state.phase), kind = state.rulesOpen ? 'none' : activeKind(root)
+  // 用緊問答就留喺題目頁（唔好拆走，否則會停咗首歌）
+  const quiz = kind === 'quiz' && !!root.quiz && root.quiz.gameId === state.gameId, qp = quizPhase(root, now)
   const { claim, go, close } = useClaim(pid)
   useAutoCash(pid, now)
   return (
@@ -79,15 +83,18 @@ function Room({ pid, p }: { pid: string; p: Player }) {
       <main className="flex-1 flex flex-col p-5">
         {/* 反應力回合開始就即刻彈出，就算開緊個人檔案 */}
         {gift && kind === 'reaction' && root.reaction && !reactionDone(root, now) ? <ReactionPage pid={pid} now={now} />
+          : gift && quiz && (qp === 'ready' || qp === 'open') ? <QuizPage pid={pid} now={now} />
           : profile ? <Profile pid={pid} p={p} now={now} onClose={() => setProfile(false)} />
           : !gift ? <Register pid={pid} onDone={setJustGot} />
           : justGot ? <GotNumber no={justGot} onClose={() => setJustGot(null)} />
           : choice ? <ChoicePage key={choice} n={choice} pid={pid} now={now} />
           : state.phase === 'sealed' && state.sealedRound ? <SealedPage key={state.sealedRound} pid={pid} now={now} />
           : kind === 'reaction' && root.reaction ? <ReactionPage pid={pid} now={now} />
+          : quiz ? <QuizPage pid={pid} now={now} />
           : kind === 'hunt' && root.hunt ? <HuntPage pid={pid} now={now} go={go} />
           : <Home />}
       </main>
+      {extra?.(go)}
       <RulesPopup pid={pid} />
       <Toasts pid={pid} now={now} />
       <TeamPop pid={pid} p={p} />

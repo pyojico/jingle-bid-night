@@ -4,8 +4,8 @@
  */
 import { get, increment, push, ref, remove, runTransaction, set, update, type Database } from 'firebase/database'
 import { AVATARS, DEFAULT_CONFIG, DEFAULT_GAMES, DEFAULT_STATE, PHASES } from './defaults'
-import { cleanName, eligible, giftOf, judge, makeQr, MISS, nameKey, reactionBoard, reactionDone, settleChoice, sealedPlan, wonGift } from './logic'
-import type { Config, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Root, State, Team } from './types'
+import { cleanName, eligible, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift } from './logic'
+import type { Config, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Question, Root, State, Team, Where } from './types'
 
 export interface Entry { id?: string; pid: string; delta: number; reason: string; ts?: number; kind?: 'coin' | 'win'; refId?: string; undoOf?: string }
 export class UserError extends Error {}
@@ -14,7 +14,11 @@ export const BID_STEP = 900
 /** 12 個字，唔用易混淆字母。 */
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('')
 
-export function createApi(db: Database, getRoot: () => Root, now: () => number) {
+const live = { get, increment, push, ref, remove, runTransaction, set, update }
+export type Ops = typeof live
+/** ops 平時係 Firebase；試玩頁換做記憶體版。 */
+export function createApi(db: Database, getRoot: () => Root, now: () => number, ops: Ops = live) {
+  const { get, increment, push, ref, remove, runTransaction, set, update } = ops
   const at = (p: string) => ref(db, p)
   const key = () => push(at('ledger')).key!
   const cfg = () => ({ ...DEFAULT_CONFIG, ...getRoot().config })
@@ -158,6 +162,62 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number) 
       if (!win.length) throw new UserError('冇人有成績')
       await write(money(win.map((b) => ({ id: `react_${x.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'reaction/paid': true }).u)
     },
+
+    // ── 問答 / 估歌王 ──
+    saveQuestion(id: string | null, q: Question) {
+      const c = { ...q, text: q.text.trim(), answer: q.answer.trim(), wrong: q.wrong.map((s) => s.trim()) }
+      if (!c.text || !c.answer || c.wrong.length !== 3 || c.wrong.some((s) => !s)) throw new UserError('題目同 4 個答案都要填')
+      if (new Set([c.answer, ...c.wrong]).size !== 4) throw new UserError('4 個答案唔可以重複')
+      return set(at(`questions/${id ?? key()}`), c)
+    },
+    addQuestions(qs: Omit<Question, 'order'>[]) {
+      const base = sortedQuestions(getRoot()).slice(-1)[0]?.[1].order ?? 0
+      return write(Object.fromEntries(qs.map((q, i) => [`questions/${key()}`, { ...q, order: base + i + 1 }])))
+    },
+    deleteQuestion: (id: string) => remove(at(`questions/${id}`)),
+    moveQuestion(id: string, d: 1 | -1) {
+      const l = sortedQuestions(getRoot()), i = l.findIndex(([k]) => k === id), j = i + d
+      if (i < 0 || !l[j]) return Promise.resolve()
+      ;[l[i], l[j]] = [l[j], l[i]]
+      return write(Object.fromEntries(l.map(([k], n) => [`questions/${k}/order`, n + 1])))
+    },
+    /** 開場：將題目影低一份，之後改題庫唔影響今局。 */
+    openQuiz(deck: 'song' | 'text' | 'all', limit: number, where: Where) {
+      const qs = sortedQuestions(getRoot()).filter(([, q]) => deck === 'all' || q.type === deck)
+      if (!qs.length) throw new UserError('題庫未有呢類題目')
+      const items = Object.fromEntries(qs.map(([, q], i) => [`q${i + 1}`, makeItem(q)]))
+      return write({ quiz: { run: key(), gameId: st().gameId ?? null, total: qs.length, limit, where, items, idx: 0, key: 'q0' }, 'state/rulesOpen': false, 'state/view': 'game' })
+    },
+    soundOk: (id: string) => set(at(`quiz/sound/${id}`), true),
+    setWhere: (w: Where) => set(at('quiz/where'), w),
+    nextQuestion() {
+      const r = getRoot(), q = r.quiz
+      if (!q) throw new UserError('未開場')
+      const ph = quizPhase(r, now())
+      if (ph === 'ready' || ph === 'open') throw new UserError('今題未完')
+      if (q.idx >= q.total) throw new UserError('全部題目玩晒')
+      const startAt = now() + 3000
+      return write({ 'quiz/idx': q.idx + 1, 'quiz/key': `q${q.idx + 1}`, 'quiz/startAt': startAt, 'quiz/endsAt': startAt + q.limit * 1000 })
+    },
+    /** 有人出唔到聲之類：清走今題答案重玩。 */
+    replayQuestion() {
+      const q = getRoot().quiz
+      if (!q?.idx) throw new UserError('未開始')
+      const startAt = now() + 3000
+      return write({ [`quiz/answers/${q.key}`]: null, 'quiz/startAt': startAt, 'quiz/endsAt': startAt + q.limit * 1000 })
+    },
+    closeQuestion: () => set(at('quiz/endsAt'), now()),
+    answer: (k: string, pid: string, option: number, ms: number) => set(at(`quiz/answers/${k}/${pid}`), { option, ms: Math.min(60000, Math.max(0, Math.round(ms))) }),
+    async payQuiz() {
+      const r = getRoot(), q = r.quiz
+      if (!q || q.idx < q.total || quizPhase(r, now()) !== 'reveal') throw new UserError('未玩完')
+      if (q.paid) throw new UserError('已經派咗')
+      const win = quizBoard(r, now()).filter((b) => b.score > 0 && b.rank <= 3)
+      if (!win.length) throw new UserError('冇人有分')
+      const game = r.games?.[st().gameId ?? '']?.name ?? '問答'
+      await write(money(win.map((b) => ({ id: `quiz_${q.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'quiz/paid': true }).u)
+    },
+    closeQuiz: () => remove(at('quiz')),
 
     // ── 獎金賽 ──
     /** QR 印咗出嚟，所以「重置進度」同「清空資料」都唔會郁佢，只有呢度會換。 */
@@ -404,7 +464,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number) 
     /** 綵排完用：保留玩家、隊伍、裝置同禮物登記，其他由頭嚟過。 */
     resetProgress() {
       const r = getRoot(), c = cfg(), ledger: Record<string, unknown> = {}
-      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null }
+      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null }
       for (const pid in r.players ?? {}) { u[`players/${pid}/balance`] = c.startCoins; const [i, e] = startEntry(pid, c.startCoins); ledger[i] = e }
       for (const k in r.gifts ?? {}) {
         u[`gifts/${k}/status`] = 'open'
@@ -412,7 +472,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number) 
       }
       return write({ ...u, ledger })
     },
-    async wipe() { await set(ref(db), getRoot().qr ? { qr: getRoot().qr } : null); await api.ensureInit() },
+    async wipe() { const { qr, questions } = getRoot(); await set(ref(db), { qr: qr ?? null, questions: questions ?? null }); await api.ensureInit() },
   }
 
   function assign(id: string, giftNo: number, pid: string, price: number, result: Record<string, unknown>, startedAt?: number) {

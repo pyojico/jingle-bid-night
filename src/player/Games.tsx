@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { huntStatus, MISS, reactionBoard, reactionDone, roman, tokenOf } from '../lib/logic'
-import { api, serverNow, useStore } from '../lib/store'
+import { api, sandbox, serverNow, useStore } from '../lib/store'
 import type { QrItem } from '../lib/types'
 import { Coin, Divider, Msg, secsLeft, Sheet, useRun } from '../lib/ui'
 
@@ -119,7 +119,7 @@ export function HuntPage({ pid, now, go }: { pid: string; now: number; go: (t: s
         <button className="btn-gold w-full !min-h-[64px] text-xl" onClick={() => setScan(true)}>掃 QR</button>
         <button className="btn w-full" disabled={!me.amount || busy} onClick={() => setAsk(true)}>收手，入錢包</button>
         <p className="text-sm text-ink3">踩中炸彈會清零。時間到自動入錢包。</p></div>}
-      {scan && live && me.status === 'in' && <Suspense fallback={null}><Scanner onClose={() => setScan(false)} onText={(s) => { const t = tokenOf(s); if (!t) return false; setScan(false); go(t); return true }} /></Suspense>}
+      {scan && live && me.status === 'in' && <Suspense fallback={null}><Scanner onClose={() => setScan(false)} onText={(s) => { const t = tokenOf(s) ?? (sandbox ? 'any' : null); if (!t) return false; setScan(false); go(t); return true }} /></Suspense>}
       {ask && live && me.status === 'in' && <Sheet onClose={() => setAsk(false)}><div className="space-y-5"><p className="font-serif text-xl">攞 ◈ {me.amount} 收手？</p><p className="text-sm text-ink2">收手之後唔可以再掃</p>
         <button className="btn-gold w-full" disabled={busy} onClick={() => { setAsk(false); run(() => api.cashOut(pid)) }}>收手</button><button className="btn w-full" onClick={() => setAsk(false)}>繼續搵</button></div></Sheet>}
       <Msg msg={msg} />

@@ -3,7 +3,8 @@ import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth'
 import { connectDatabaseEmulator, getDatabase, onValue, ref, set } from 'firebase/database'
 import { createApi, type Api } from '../src/lib/api'
-import { bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
+import { SAMPLE_QUESTIONS } from '../src/lib/defaults'
+import { cleanTitle, quizBoard, quizPhase, quizPoints, titleKey, bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
 import type { Root } from '../src/lib/types'
 
 const NS = Date.now()
@@ -245,6 +246,52 @@ test('獎金賽：15 個 QR、先到先得、×2、炸彈、收手、時間到',
   const qr = JSON.stringify(mc.root().qr); await mc.api.resetProgress(); expect(mc.root().hunt).toBeUndefined()
   await mc.api.wipe(); expect(JSON.stringify(mc.root().qr)).toBe(qr) // 印咗嘅紙仲用得
   await set(ref(mc.db, 'qr'), null)
+})
+test('問答：出題、只可以答一次、過時、計分、派幣一次、重玩', async () => {
+  const [a, b, c] = await join(3)
+  await mc.api.setPhase('individual'); await mc.api.setGame('i2')
+  expect(() => mc.api.openQuiz('song', 20, 'phone')).toThrow('未有')
+  const song = (n: number) => ({ type: 'song' as const, text: '呢首係咩歌？', answer: '歌' + n, wrong: ['x', 'y', 'z'], song: { trackId: n, title: '歌' + n, artist: 'A', url: 'u' } })
+  await mc.api.addQuestions([SAMPLE_QUESTIONS[0], song(1), song(2)]); await synced()
+  expect(() => mc.api.saveQuestion(null, { ...song(3), wrong: ['x', 'x', 'y'], order: 1 })).toThrow('重複')
+  await mc.api.openQuiz('song', 20, 'phone'); await synced()
+  const q = () => mc.root().quiz!, right = () => q().items[q().key].answer
+  expect(q().total).toBe(2); expect(q().items.q1.options).toHaveLength(4); expect(q().items.q1.options[q().items.q1.answer]).toBe('歌1')
+  expect(quizPhase(mc.root(), Date.now())).toBe('lobby')
+  await expect(ph[0].api.answer('q1', a, 0, 100)).rejects.toThrow()
+  await mc.api.nextQuestion(); await synced()
+  expect(quizPhase(mc.root(), Date.now())).toBe('ready'); expect(() => mc.api.nextQuestion()).toThrow('今題未完')
+  await expect(ph[0].api.answer('q1', a, right(), 0)).rejects.toThrow() // 未開始唔俾答
+  await new Promise((r) => setTimeout(r, 3050))
+  await ph[0].api.answer('q1', a, right(), 2000)
+  await expect(ph[0].api.answer('q1', a, right(), 0)).rejects.toThrow()
+  await expect(ph[1].api.answer('q1', b, 4, 0)).rejects.toThrow()
+  await ph[1].api.answer('q1', b, (right() + 1) % 4, 10); await synced()
+  expect(quizPhase(mc.root(), Date.now() + 500)).toBe('open'); expect(quizBoard(mc.root(), Date.now() + 500)[0].score).toBe(0) // 未揭唔計分
+  mc.skew = -2000; await mc.api.closeQuestion(); mc.skew = 0; await synced()
+  await expect(ph[2].api.answer('q1', c, right(), 10)).rejects.toThrow()
+  expect(quizPhase(mc.root(), Date.now())).toBe('reveal')
+  expect(Object.fromEntries(quizBoard(mc.root(), Date.now()).map((x) => [x.pid, [x.score, x.rank]]))).toEqual({ [a]: [950, 1], [b]: [0, 2], [c]: [0, 2] })
+  mc.skew = -3100; await mc.api.replayQuestion(); mc.skew = 0; await synced(); expect(q().answers).toBeUndefined()
+  await Promise.all([a, b, c].map((p, i) => ph[i].api.answer('q1', p, right(), i * 1000))); await synced()
+  expect(quizPhase(mc.root(), Date.now())).toBe('reveal') // 齊人即揭
+  await expect(mc.api.payQuiz()).rejects.toThrow('未玩完')
+  await mc.api.nextQuestion(); await set(ref(mc.db, 'quiz/startAt'), Date.now() - 100); await synced()
+  await Promise.all([a, b, c].map((p, i) => ph[i].api.answer('q2', p, i === 2 ? (right() + 1) % 4 : right(), 1000))); await synced()
+  const rs = await Promise.allSettled([mc.api.payQuiz(), ph[0].api.payQuiz()]); await synced()
+  expect(rs.filter((r) => r.status === 'fulfilled').length).toBe(1)
+  expect([a, b, c].map(bal)).toEqual([150, 130, 120]); expect(() => mc.api.nextQuestion()).toThrow('玩晒')
+  const [first] = Object.entries(mc.root().questions!).sort((x, y) => x[1].order - y[1].order)
+  await mc.api.moveQuestion(first[0], 1); expect(mc.root().questions![first[0]].order).toBe(2)
+  await mc.api.resetProgress(); expect(mc.root().quiz).toBeUndefined()
+  await mc.api.wipe(); expect(Object.keys(mc.root().questions!)).toHaveLength(3) // 題庫保留
+  await set(ref(mc.db, 'questions'), null)
+})
+test('計分同歌名清理', () => {
+  expect([quizPoints(true, 0, 20), quizPoints(true, 20000, 20), quizPoints(true, 99999, 20), quizPoints(false, 0, 20)]).toEqual([1000, 500, 500, 0])
+  expect(cleanTitle('最佳損友 (Live) - Remastered 2020')).toBe('最佳損友'); expect(cleanTitle('Shall We Talk')).toBe('Shall We Talk')
+  expect(titleKey('K歌之王 (粵語)')).toBe(titleKey('K歌之王')); expect(cleanTitle('(What) ')).toBe('(What)')
+  for (const q of SAMPLE_QUESTIONS) expect(new Set([q.answer, ...q.wrong]).size).toBe(4)
 })
 test('重置進度保留玩家同禮物', async () => {
   const pids = await join(3); const id = await play({ 0: 10, 1: 20, 2: 30 }, pids); await mc.api.settle(id)

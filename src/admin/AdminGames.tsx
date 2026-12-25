@@ -6,6 +6,7 @@ import { api, useNow, useStore } from '../lib/store'
 import type { GameKind } from '../lib/types'
 import { secsLeft } from '../lib/ui'
 import { Card, useAdmin } from './Admin'
+import { QuestionBank, QuizPanel } from './AdminQuiz'
 
 export function Games() {
   const { root, state } = useStore()
@@ -17,8 +18,15 @@ export function Games() {
     return <div className="text-sm bg-redbg text-redfg rounded-card px-3 py-2 space-y-2"><p>{state.phase !== 'individual' ? '而家唔係個人賽環節，要喺上面轉環節先。' : `而家唔係「${label}」。`}</p>
       {state.phase === 'individual' && id && <button className="btn border-redfg text-redfg w-full" disabled={busy} onClick={() => run(() => api.setGame(id))}>轉去{label}</button>}</div>
   }
-  const parts = [<ReactionPanel key="r" note={jump('reaction', '神經反應力')} on={kind === 'reaction'} />, <HuntPanel key="h" note={jump('hunt', '獎金賽')} on={kind === 'hunt'} />]
-  return <>{kind === 'hunt' ? parts.reverse() : parts}</>
+  const [tab, setTab] = useState<GameKind>(kind === 'none' ? 'reaction' : kind)
+  useEffect(() => { if (kind !== 'none') setTab(kind) }, [kind])
+  const T: [GameKind, string][] = [['reaction', '反應力'], ['quiz', '估歌 / 問答'], ['hunt', '獎金賽']]
+  return <>
+    <div className="grid grid-cols-3 gap-2">{T.map(([k, t]) => <button key={k} aria-pressed={tab === k} className={`btn px-1 ${tab === k ? 'btn-on' : ''}`} onClick={() => setTab(k)}>{t}{kind === k ? ' ✦' : ''}</button>)}</div>
+    {tab === 'reaction' && <ReactionPanel note={jump('reaction', '神經反應力')} on={kind === 'reaction'} />}
+    {tab === 'quiz' && <><QuizPanel note={jump('quiz', '估歌王')} on={kind === 'quiz'} /><QuestionBank /></>}
+    {tab === 'hunt' && <HuntPanel note={jump('hunt', '獎金賽')} on={kind === 'hunt'} />}
+  </>
 }
 
 function ReactionPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
