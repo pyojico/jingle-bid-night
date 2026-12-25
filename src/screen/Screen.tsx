@@ -7,6 +7,7 @@ import { useNow, useStore, useWakeLock } from '../lib/store'
 import type { Opt, Player, Team } from '../lib/types'
 import { Avatar, Divider, secsLeft } from '../lib/ui'
 import { HuntScreen, ReactionScreen } from './ScreenGames'
+import { PhotoScreen, SpyScreen, TeamScreen } from './ScreenParty'
 import { QuizScreen } from './ScreenQuiz'
 
 /** 全部用 vw / vh 計，16:9 幾大個芒都一樣。 */
@@ -25,7 +26,7 @@ export default function Screen() {
   const now = useNow(150), kind = state.rulesOpen ? 'none' : activeKind(root)
   useWakeLock()
   const c = phaseChoice(state.phase)
-  const p = state.phase
+  const p = state.phase, settled = !!root.results?.[state.gameId ?? '']?.ts
   return (
     <div className="marble h-dvh w-screen overflow-hidden cursor-default" style={{ padding: vw(3) }}>
       {p === 'lobby' ? <Lobby />
@@ -34,8 +35,10 @@ export default function Screen() {
         : p === 'results' || ((p === 'individual' || p === 'team') && state.view === 'rank') ? <Ranking now={now} />
         : kind === 'reaction' && root.reaction ? <ReactionScreen now={now} />
         : kind === 'quiz' && root.quiz && root.quiz.gameId === state.gameId ? <QuizScreen now={now} />
+        : kind === 'spy' && root.spy?.gameId === state.gameId && !settled ? <SpyScreen now={now} />
+        : kind === 'photo' && root.photo?.gameId === state.gameId && !settled ? <PhotoScreen now={now} />
         : kind === 'hunt' && root.hunt ? <HuntScreen now={now} />
-        : p === 'individual' || p === 'team' ? (state.gameId && root.results?.[state.gameId]?.ts ? <GameResultView id={state.gameId} /> : <GameView />)
+        : p === 'individual' || p === 'team' ? (settled ? <GameResultView id={state.gameId!} /> : p === 'team' && root.games?.[state.gameId ?? ''] ? <TeamScreen /> : <GameView />)
         : p === 'sealed' ? (state.sealedRound ? <SealedRound key={state.sealedRound} now={now} /> : <Catalog now={now} />)
         : p === 'unwrap' ? <Unwrap />
         : <OpenAuction />}
@@ -72,7 +75,6 @@ function GameView() {
     <Center k={state.gameId! + state.rulesOpen}>
       <En>{info.en} · {roman(list.findIndex(([id]) => id === state.gameId) + 1)} / {roman(list.length)}</En>
       <T s={6} className="font-serif font-semibold">{g.name}</T>
-      {state.phase === 'team' && <Tally />}
       {g.rounds > 1 && <T s={1.8} className="text-ink2">第 {state.roundNo} / {g.rounds} 回合</T>}<Divider />
       <T s={2.1} className="whitespace-pre-line !leading-loose text-left">{g.ruleText}</T>
       {state.rulesOpen && state.phase === 'individual' && <div className="flex flex-wrap justify-center" style={{ gap: vw(2) }}>{sortedPlayers(root).map(([pid, p]) => { const ok = root.ready?.[pid]; return <div key={pid} className="flex flex-col items-center" style={{ gap: vw(0.5) }}><Av p={p} s={4.5} dim={!ok} /><T s={1.2} className={ok ? 'text-goldhi' : 'text-ink3'}>{p.name}</T></div> })}</div>}
@@ -80,7 +82,7 @@ function GameView() {
   )
 }
 
-function Tally({ s = 3 }: { s?: number }) {
+export function Tally({ s = 3 }: { s?: number }) {
   const w = teamWins(useStore().root)
   return <div className="flex items-center" style={{ gap: vw(1.6) }}><T s={s} className="font-serif rounded-card px-[0.6em] bg-redbg text-redfg">紅 {w.red}</T><T s={s * 0.7} className="text-ink3">:</T><T s={s} className="font-serif rounded-card px-[0.6em] bg-whitebg text-whitefg">{w.white} 白</T></div>
 }

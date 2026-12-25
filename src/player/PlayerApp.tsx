@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AVATARS, phaseInfo } from '../lib/defaults'
-import { activeKind, giftOf, phaseChoice, quizPhase, reactionDone, shownBalance } from '../lib/logic'
+import { activeKind, giftOf, phaseChoice, photoPhase, quizPhase, reactionDone, shownBalance, spyPhase } from '../lib/logic'
 import { api, serverNow, useNow, usePresence, useStore, useWakeLock } from '../lib/store'
 import type { Ledger, Player } from '../lib/types'
 import { Avatar, Coin, Divider, Msg, Sheet, TeamTag, useRun } from '../lib/ui'
 import { ChoicePage, SealedPage } from './Bidding'
 import { ClaimPop, HuntPage, ReactionPage, useAutoCash, useClaim } from './Games'
+import { PhotoPage, SpyPage, TeamPage } from './Party'
 import Profile from './Profile'
 import QuizPage from './Quiz'
 
@@ -70,6 +71,9 @@ export function Room({ pid, p, extra }: { pid: string; p: Player; extra?: (go: (
   const choice = phaseChoice(state.phase), kind = state.rulesOpen ? 'none' : activeKind(root)
   // 用緊問答就留喺題目頁（唔好拆走，否則會停咗首歌）
   const quiz = kind === 'quiz' && !!root.quiz && root.quiz.gameId === state.gameId, qp = quizPhase(root, now)
+  const settled = !!root.results?.[state.gameId ?? '']?.ts
+  const spy = kind === 'spy' && root.spy?.gameId === state.gameId && !settled, sp = spyPhase(root, now)
+  const photo = kind === 'photo' && root.photo?.gameId === state.gameId && !settled, pp = photoPhase(root, now)
   const { claim, go, close } = useClaim(pid)
   useAutoCash(pid, now)
   return (
@@ -84,6 +88,8 @@ export function Room({ pid, p, extra }: { pid: string; p: Player; extra?: (go: (
         {/* 反應力回合開始就即刻彈出，就算開緊個人檔案 */}
         {gift && kind === 'reaction' && root.reaction && !reactionDone(root, now) ? <ReactionPage pid={pid} now={now} />
           : gift && quiz && (qp === 'ready' || qp === 'open') ? <QuizPage pid={pid} now={now} />
+          : gift && spy && (sp === 'ready' || sp === 'dance' || sp === 'vote') ? <SpyPage pid={pid} now={now} />
+          : gift && photo && (pp === 'ready' || pp === 'open') ? <PhotoPage pid={pid} now={now} />
           : profile ? <Profile pid={pid} p={p} now={now} onClose={() => setProfile(false)} />
           : !gift ? <Register pid={pid} onDone={setJustGot} />
           : justGot ? <GotNumber no={justGot} onClose={() => setJustGot(null)} />
@@ -92,6 +98,9 @@ export function Room({ pid, p, extra }: { pid: string; p: Player; extra?: (go: (
           : kind === 'reaction' && root.reaction ? <ReactionPage pid={pid} now={now} />
           : quiz ? <QuizPage pid={pid} now={now} />
           : kind === 'hunt' && root.hunt ? <HuntPage pid={pid} now={now} go={go} />
+          : spy ? <SpyPage pid={pid} now={now} />
+          : photo ? <PhotoPage pid={pid} now={now} />
+          : state.phase === 'team' && root.games?.[state.gameId ?? ''] ? <TeamPage pid={pid} />
           : <Home />}
       </main>
       {extra?.(go)}

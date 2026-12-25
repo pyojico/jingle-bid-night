@@ -34,16 +34,18 @@ export async function testSound() {
 }
 export const isUnlocked = () => unlocked
 
-/** 跟住 /quiz 載入同準時播歌。blocked = 瀏覽器唔俾自動播，要用戶撳 resume()。 */
+/** 問答：跟住 /quiz 載入同準時播歌。 */
 export function useQuizAudio(on: boolean, now: number) {
   const { root } = useStore()
   const q = root.quiz, ph = quizPhase(root, now), active = on && !!q
-  const [blocked, setBlocked] = useState(false)
   // 揭曉同開場嗰陣預先載入下一首
   const idx = !q ? 0 : ph === 'reveal' || ph === 'lobby' ? q.idx + 1 : q.idx
   const url = active ? q!.items[`q${idx}`]?.song?.url ?? '' : ''
-  const live = active && (ph === 'ready' || ph === 'open') && !!url
-  const start = q?.startAt ?? 0
+  return useTimedAudio(url, active && (ph === 'ready' || ph === 'open') && !!url, q?.startAt ?? 0)
+}
+/** 預先載入 url，live 期間喺 start 嗰刻播。blocked = 瀏覽器唔俾自動播，要用戶撳 resume()。 */
+export function useTimedAudio(url: string, live: boolean, start: number) {
+  const [blocked, setBlocked] = useState(false)
   const loaded = useRef('')
   const playNow = async () => {
     const a = audio()

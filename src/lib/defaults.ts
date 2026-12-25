@@ -30,8 +30,8 @@ const g = (type: Game['type'], order: number, name: string, rounds: number, rule
 export const DEFAULT_GAMES: Map<Game> = {
   i1: g('individual', 1, '神經反應力', 5, '玩法：手機由紅轉綠即刻撳。\n計分：偷步當 999ms，玩 5 回合。\n勝出：平均反應時間最快。', false, 'reaction'),
   i2: g('individual', 2, '精選估歌王', 1, '玩法：每部手機播 30 秒試聽，4 選 1。\n計分：答啱先有分，越快越高分。\n勝出：總分最高。', false, 'quiz'),
-  i3: g('individual', 3, '影相任務（金色回合）', 1, '玩法：按指令影相。\n計分：每條指令最快頭 3 名有分。\n勝出：總分最高；今個 game 幣 ×2。'),
-  i4: g('individual', 4, '誰是臥底音樂版', 2, '玩法：每輪 5 人戴耳機跳舞，1 個臥底聽唔同歌，其他人投票。\n勝出：臥底得票最多先算被捉。'),
+  i3: g('individual', 3, '影相任務（金色回合）', 1, '玩法：按指令影相，send 去 WhatsApp group。\n計分：每條指令最快頭 3 名有 3、2、1 分。\n勝出：總分最高；今個 game 幣 ×2。', false, 'photo'),
+  i4: g('individual', 4, '誰是臥底音樂版', 2, '玩法：每輪一半人戴耳機跳舞，1 個臥底聽唔同歌，連佢自己都唔知；其他人投票。\n規則：臥底得票最多先算被捉，平手當走甩。\n計分：投中 +2；捉到臥底，其他舞者 +1；臥底走甩 +3。', false, 'spy'),
   i5: g('individual', 5, '獎金賽', 1, '玩法：喺場地周圍搵 QR／信封，有幣亦有炸彈。\n規則：踩炸彈獎金池清零，可以隨時收手。\n今個 game 唔計個人排名。', true, 'hunt'),
   t1: g('team', 1, '三杯過三關', 3, '玩法：3×3 格，每隊 3 隻杯接力拋，杯反轉企穩先擺得。\n規則：3 隻擺晒未連線，要再拋先搬得。\n勝出：先連成一線；3 局 2 勝。'),
   t2: g('team', 2, '瞄準！插！', 5, '玩法：背住牛奶樽，用手機前鏡頭睇住，倒行插木棍。\n規則：1v1 鬥快，每回合每隊抽 1 人。\n勝出：5 回合贏得多嗰隊。'),
@@ -42,6 +42,28 @@ export const DEFAULT_GAMES: Map<Game> = {
   t7: g('team', 7, '三項鐵人', 1, '玩法：5 個小遊戲連環挑戰。\n勝出：最快完成嗰隊。'),
   t8: g('team', 8, '暴力拆禮物', 1, '玩法：全部人圍圈，戴焗爐手套拆多層禮物。\n規則：擲骰擲到指定結果就換人。\n勝出：拆開最後一層嗰隊。'),
 }
+
+/** 團隊賽待機頁：邊個出場、要準備咩。規則文字用返 game 自己嘅 ruleText，喺 admin 改到。 */
+export const TEAM_INFO: Map<{ who: string; prep: string }> = {
+  t1: { who: '全隊接力', prep: '排好次序，每人拋一次就換人' },
+  t2: { who: 'MC 抽人，抽過唔再抽', prep: '準備手機前鏡頭同木棍' },
+  t3: { who: '自己派：描述者同表演者', prep: '每隊諗定 2 組人' },
+  t4: { who: '全隊分工，每人負責 4 格', prep: '分好邊個記第幾格' },
+  t5: { who: '自己派：每次 1 人戴帽', prep: '諗定兩次由邊個影' },
+  t6: { who: 'MC 抽人，每回合每隊 1 個', prep: '收埋手機同手錶' },
+  t7: { who: '自己分配 5 個小遊戲', prep: '諗定邊個做邊樣' },
+  t8: { who: '全部人圍圈', prep: '戴好焗爐手套' },
+}
+export const PHOTO_PROMPTS = ['影一樣紅色嘅嘢', '同一個對手隊成員自拍', '影 3 對唔同嘅鞋', '影一樣有聖誕感覺嘅嘢', '影一個圓形嘅嘢', '扮聖誕老人自拍'].join('\n')
+/** 搜尋字；加入題庫嗰陣先去 iTunes 攞試聽。兩首節奏相近先難捉。 */
+export const SPY_SAMPLES: [string, string, string][] = [
+  ['聖誕金曲', 'Wham Last Christmas', 'Mariah Carey All I Want for Christmas Is You'],
+  ['聖誕搖擺', 'Jingle Bell Rock Bobby Helms', 'Rockin Around the Christmas Tree Brenda Lee'],
+  ['的士高', 'ABBA Dancing Queen', 'Bee Gees Stayin Alive'],
+  ['派對舞曲', 'PSY Gangnam Style', 'LMFAO Party Rock Anthem'],
+  ['廣東經典', '郭富城 對你愛不完', '草蜢 失戀陣線聯盟'],
+  ['跳唔停', 'Taylor Swift Shake It Off', 'Mark Ronson Uptown Funk'],
+]
 
 /** 跟總覽第 5 節；隱藏獎金嘅名可以喺 admin 改。 */
 export const DEFAULT_AWARDS: { id: string; name: string; hidden: boolean }[] = [

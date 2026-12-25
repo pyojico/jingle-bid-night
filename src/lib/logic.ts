@@ -1,5 +1,5 @@
 /** 純計算，唔掂 Firebase，方便測試。 */
-import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root, Team } from './types'
+import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root, SpyTopic, Team } from './types'
 
 export const nameKey = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ')
@@ -126,9 +126,9 @@ export function sealedPlan(r: Root, rand = Math.random): Plan {
 }
 
 // ── 網站 game ──
-/** 真資料庫嘅 game 列表可能係 M1 寫入，冇 kind；預設嗰兩個用 id 認。 */
+/** 真資料庫嘅 game 列表可能係 M1 寫入，冇 kind；預設嗰幾個用 id 認。 */
 export const gameKind = (id: string | null | undefined, g: Game | undefined): GameKind =>
-  !g ? 'none' : g.kind ?? (id === 'i1' ? 'reaction' : id === 'i2' ? 'quiz' : id === 'i5' ? 'hunt' : 'none')
+  !g ? 'none' : g.kind ?? (id === 'i1' ? 'reaction' : id === 'i2' ? 'quiz' : id === 'i3' ? 'photo' : id === 'i4' ? 'spy' : id === 'i5' ? 'hunt' : 'none')
 export const activeKind = (r: Root): GameKind =>
   r.state?.phase === 'individual' ? gameKind(r.state.gameId, r.games?.[r.state.gameId ?? '']) : 'none'
 
@@ -205,6 +205,74 @@ export function quizBoard(r: Root, now: number) {
     return { pid, p, score, right, last }
   }).sort((a, b) => b.score - a.score)
   return rows.map((a) => ({ ...a, rank: rows.filter((b) => b.score > a.score).length + 1 }))
+}
+
+// ── 誰是臥底音樂版 ──
+export const DANCE_SEC = 28, VOTE_SEC = 30, SPY_LEAD = 5000
+export const sortedTopics = (r: Root): [string, SpyTopic][] =>
+  Object.entries(r.spyTopics ?? {}).sort((a, b) => a[1].order - b[1].order || (a[0] < b[0] ? -1 : 1))
+/** 隨機分兩批，人人跳一次。 */
+export function spyGroups(pids: string[], rand = Math.random): [string[], string[]] {
+  const l = shuffle(pids, rand), n = Math.ceil(l.length / 2)
+  return [l.slice(0, n), l.slice(n)]
+}
+export const spyVoters = (r: Root, key: string) => sortedPlayers(r).map(([p]) => p).filter((p) => !r.spy?.rounds?.[key]?.dancers?.[p])
+export function spyPhase(r: Root, now: number): 'none' | 'lobby' | 'ready' | 'dance' | 'vote' | 'reveal' {
+  const s = r.spy
+  if (!s) return 'none'
+  if (!s.startAt || !s.endsAt || !s.voteEndsAt) return 'lobby'
+  if (now < s.startAt) return 'ready'
+  if (now < s.endsAt) return 'dance'
+  const v = spyVoters(r, s.key)
+  return now > s.voteEndsAt + 600 || (v.length > 0 && v.every((p) => s.votes?.[s.key]?.[p])) ? 'reveal' : 'vote'
+}
+/** 得票最多先算被捉；平手當走甩。 */
+export function spyTally(r: Root, key: string) {
+  const s = r.spy, spy = s?.rounds?.[key]?.spy, count: Map<number> = {}
+  for (const v of Object.values(s?.votes?.[key] ?? {})) count[v.pid] = (count[v.pid] ?? 0) + 1
+  const mine = spy ? count[spy] ?? 0 : 0
+  return { spy, count, caught: mine > 0 && Object.entries(count).every(([p, n]) => p === spy || n < mine) }
+}
+/** 投中 +2；捉到臥底，其他舞者 +1；臥底走甩 +3。同分就睇邊個投中得快。 */
+export function spyBoard(r: Root, now: number) {
+  const s = r.spy, done = !s ? 0 : spyPhase(r, now) === 'reveal' ? s.round : s.round - 1
+  const rows = sortedPlayers(r).map(([pid, p]) => {
+    let score = 0, last = 0, ms = Infinity
+    for (let i = 1; i <= done; i++) {
+      const k = `r${i}`, t = spyTally(r, k), v = s!.votes?.[k]?.[pid]
+      last = 0
+      if (!t.spy) continue
+      if (s!.rounds[k].dancers?.[pid]) last = pid === t.spy ? (t.caught ? 0 : 3) : t.caught ? 1 : 0
+      else if (v?.pid === t.spy) { last = 2; ms = Math.min(ms, v.ms) }
+      score += last
+    }
+    return { pid, p, score, last, ms }
+  })
+  return ranked(rows)
+}
+type Scored = { score: number; ms: number }
+function ranked<X extends Scored>(rows: X[]): (X & { rank: number })[] {
+  const above = (a: Scored, b: Scored) => a.score > b.score || (a.score === b.score && a.ms < b.ms)
+  return rows.map((x) => ({ ...x, rank: rows.filter((y) => above(y, x)).length + 1 })).sort((a, b) => a.rank - b.rank)
+}
+/** 頭 3 名，用嚟預先填好派幣畫面。 */
+export const podium = (rows: { pid: string; score: number; rank: number }[]): Map<number> =>
+  Object.fromEntries(rows.filter((x) => x.score > 0 && x.rank <= 3).map((x) => [x.pid, x.rank]))
+
+// ── 影相任務 ──
+export const promptList = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
+export function photoPhase(r: Root, now: number): 'none' | 'lobby' | 'ready' | 'open' | 'over' {
+  const x = r.photo
+  if (!x) return 'none'
+  if (!x.idx || !x.startAt || !x.endsAt) return 'lobby'
+  return now < x.startAt ? 'ready' : now < x.endsAt ? 'open' : 'over'
+}
+/** 每條最快 3、2、1 分。 */
+export function photoBoard(r: Root) {
+  return ranked(sortedPlayers(r).map(([pid, p]) => {
+    const got = Object.values(r.photo?.wins ?? {}).map((w) => w[pid]).filter(Boolean)
+    return { pid, p, score: got.reduce((s, k) => s + 4 - k, 0), ms: 0 }
+  }))
 }
 
 // ── 每局結果同獎項 ──

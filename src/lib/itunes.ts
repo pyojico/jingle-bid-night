@@ -1,5 +1,5 @@
 import { cleanTitle, titleKey } from './logic'
-import type { Question, Song } from './types'
+import type { Question, Song, SpyTopic } from './types'
 
 interface Row { trackId: number; artistId: number; trackName: string; artistName: string; previewUrl?: string; artworkUrl100?: string; wrapperType?: string }
 export interface Hit extends Song { artistId: number }
@@ -31,4 +31,12 @@ export async function songQuestion(h: Hit, others: string[]): Promise<Omit<Quest
   while (wrong.length < 3) wrong.push('')
   const { artistId: _, ...song } = h
   return { type: 'song', text: '呢首係咩歌？', answer: h.title, wrong, song: { trackId: song.trackId, title: song.title, artist: song.artist, url: song.url, ...(song.art ? { art: song.art } : {}) } }
+}
+export const toSong = (h: Hit): Song => ({ trackId: h.trackId, title: h.title, artist: h.artist, url: h.url, ...(h.art ? { art: h.art } : {}) })
+/** 樣本 → 有試聽嘅臥底題目；搵唔到嗰條會跳過，唔會整死成批。 */
+export async function loadTopics(list: [string, string, string][], find = searchSongs): Promise<Omit<SpyTopic, 'order'>[]> {
+  const got = await Promise.all(list.map(async ([name, a, b]) => {
+    try { const [x, y] = await Promise.all([find(a), find(b)]); return x[0] && y[0] ? { name, a: toSong(x[0]), b: toSong(y[0]) } : null } catch { return null }
+  }))
+  return got.filter((x) => x !== null)
 }

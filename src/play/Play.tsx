@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import McGate from '../admin/McGate'
-import { choiceStatus, huntStatus, quizPhase, reactionDone } from '../lib/logic'
+import { choiceStatus, huntStatus, quizPhase, reactionDone, spyPhase } from '../lib/logic'
 import { api, sandbox, useNow, useStore, useWakeLock } from '../lib/store'
 import { Divider, Msg, useRun } from '../lib/ui'
 import { useAutoCash } from '../player/Games'
 import { Room } from '../player/PlayerApp'
 import { Cards } from './Cards'
 import Full from './Full'
-import { anyQr, botAnswer, botBid, botHunt, botPick, botReact, ME, mix, openGift, reveal, start, startFull, type PlayId } from './sandbox'
+import { anyQr, botAnswer, botBid, botHunt, botPick, botReact, botVote, ME, mix, nextTopic, openGift, reveal, start, startFull, type PlayId } from './sandbox'
 
 const Screen = lazy(() => import('../screen/Screen'))
 const LIST: { title: string; items: [PlayId, string, string][] }[] = [
@@ -16,6 +16,7 @@ const LIST: { title: string; items: [PlayId, string, string][] }[] = [
     ['canto', '估歌王 · 廣東歌', '聽歌 4 選 1，隨機 5 首'],
     ['xmas', '估歌王 · 聖誕歌', '聽歌 4 選 1，隨機 5 首'],
     ['trivia', '聖誕知識題', '唔使聽歌，5 題'],
+    ['spy', '誰是臥底音樂版', '戴耳機；兩輪，跳一次、投一次'],
     ['hunt', '獎金賽', '撳卡代替搵 QR，亦可以試鏡頭；90 秒'],
   ] },
   { title: '2 選 1', items: [['choice1', '#1 祝福 / 庇護', '睇個人賽排名'], ['choice2', '#2 公共 / 個人', '睇幾多人揀公共'], ['choice3', '#3 機會 / 命運', '抽卡定派彩']] },
@@ -68,10 +69,11 @@ function Table({ id, again, back, waiting }: { id: PlayId; again: () => void; ba
   const { run, busy, msg } = useRun()
   const [big, setBig] = useState(false), [rank, setRank] = useState(0)
   const n = id.startsWith('choice') ? +id.slice(-1) : 0
-  const x = root.reaction, q = root.quiz, h = root.hunt, rid = state.sealedRound, rd = rid ? root.sealed?.[rid] : undefined
+  const x = root.reaction, q = root.quiz, h = root.hunt, sp = root.spy, rid = state.sealedRound, rd = rid ? root.sealed?.[rid] : undefined
   useAutoCash(null, now)
   useEffect(() => (x ? botReact() : undefined), [x?.startedAt])
   useEffect(() => (q?.startAt ? botAnswer() : undefined), [q?.startAt])
+  useEffect(() => (sp?.endsAt ? botVote() : undefined), [sp?.key, sp?.endsAt])
   useEffect(() => (h ? botHunt() : undefined), [h?.run])
   useEffect(() => (n ? botPick(n) : undefined), [n])
   const bidding = rd?.status === 'bidding'
@@ -94,6 +96,13 @@ function Table({ id, again, back, waiting }: { id: PlayId; again: () => void; ba
     else if (ph === 'ready') hint = '準備…'
     else if (q.idx < q.total) next = [`下一題 ${q.idx + 1} / ${q.total}`, () => api.nextQuestion()]
     else if (!q.paid) next = ['派幣俾頭 3 名', () => api.payQuiz()]
+  } else if (sp) {
+    const ph = spyPhase(root, now), dancer = sp.rounds[sp.key].dancers?.[ME]
+    if (ph === 'lobby') next = ['派歌，開始', () => api.startSpy(nextTopic())]
+    else if (ph === 'ready') hint = '準備…'
+    else if (ph === 'dance') next = ['停歌，即刻投票', () => api.stopDance()]
+    else if (ph === 'vote') { if (dancer || sp.votes?.[sp.key]?.[ME]) next = ['即刻揭曉', () => api.closeVote()]; else hint = '投咗票先' }
+    else if (sp.round < 2) next = ['第 2 輪', () => api.spyRound(2)]
   } else if (h) { if (huntStatus(root, now) === 'live' && (h.pool?.[ME]?.status ?? 'in') === 'in') next = ['提早完結', () => api.endHunt()] }
   else if (n) {
     const c = root.choices?.[`c${n}`], st = choiceStatus(c, now)

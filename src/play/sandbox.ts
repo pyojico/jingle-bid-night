@@ -1,11 +1,11 @@
 /** 試玩頁嘅假資料、開局同電腦對手。全部經 memdb，唔會寫入 Firebase。 */
-import { AVATARS, DEFAULT_CONFIG, DEFAULT_GAMES, DEFAULT_STATE, SAMPLE_QUESTIONS } from '../lib/defaults'
-import { searchSongs, type Hit } from '../lib/itunes'
-import { eligible, titleKey } from '../lib/logic'
+import { AVATARS, DEFAULT_CONFIG, DEFAULT_GAMES, DEFAULT_STATE, SAMPLE_QUESTIONS, SPY_SAMPLES } from '../lib/defaults'
+import { loadTopics, searchSongs, type Hit } from '../lib/itunes'
+import { eligible, sortedTopics, spyVoters, titleKey } from '../lib/logic'
 import { api, getRoot, resetSandbox, serverNow } from '../lib/store'
 import type { Phase, Question, Root } from '../lib/types'
 
-export type PlayId = 'reaction' | 'canto' | 'xmas' | 'trivia' | 'hunt' | 'choice1' | 'choice2' | 'choice3' | 'sealed'
+export type PlayId = 'reaction' | 'canto' | 'xmas' | 'trivia' | 'spy' | 'hunt' | 'choice1' | 'choice2' | 'choice3' | 'sealed'
 export const ME = 'me'
 const NAMES = ['你', 'Amy', 'Ben', 'Cat', 'Dan', 'Eva', 'Fay', 'Gus', 'Ivy', 'Jay']
 const ADJ = ['閃亮', '細細粒', '實用', '香噴噴', '毛茸茸', '搞笑', '暖笠笠', '復古', '神秘', '治癒', '好食', '粉紅色', '有聲', '可愛', '重手']
@@ -44,10 +44,13 @@ async function songs(id: 'canto' | 'xmas') {
 /** 開局：清走上一局，直接去到嗰個 game 可以玩嘅位。live() = 仲係呢一局先繼續。 */
 export async function start(id: PlayId, live: () => boolean) {
   const deck = id === 'canto' || id === 'xmas' ? await songs(id) : null
+  const topics = id === 'spy' ? await loadTopics(mix(SPY_SAMPLES).slice(0, 2), find) : []
   if (!live()) return
+  if (id === 'spy' && topics.length < 2) throw new Error('搵唔夠歌，等一分鐘再試')
   if (deck && (deck.length < 3 || deck.some((q) => q.wrong.length < 3))) throw new Error('搵唔夠歌，再試一次')
   resetSandbox(freshRoot())
   if (id === 'reaction') { await api.setPhase('individual'); await api.startReaction(1, true) }
+  else if (id === 'spy') { await api.setPhase('individual'); await api.setGame('i4'); await api.addTopics(topics); await api.openSpy(); botSpySound() }
   else if (id === 'trivia' || deck) {
     await api.setPhase('individual'); await api.setGame('i2')
     await api.addQuestions(deck ?? mix(SAMPLE_QUESTIONS).slice(0, 5))
@@ -127,7 +130,7 @@ export function anyQr() {
 
 /** 全流程彩排：人齊、分好隊、登記好禮物，由大廳開始。搵唔到歌就淨係用知識題，唔阻住行流程。 */
 export async function startFull(live: () => boolean) {
-  const deck = await songs('canto').catch(() => [])
+  const [deck, topics] = await Promise.all([songs('canto').catch(() => []), loadTopics(mix(SPY_SAMPLES).slice(0, 3), find)])
   if (!live()) return
   const r = freshRoot()
   Object.values(r.players!).forEach((p, i) => { p.team = i % 2 ? 'white' : 'red' })
@@ -136,7 +139,16 @@ export async function startFull(live: () => boolean) {
   r.presence = Object.fromEntries(Object.keys(r.players!).map((p) => [p, { x: true as const }]))
   resetSandbox(r)
   await api.addQuestions([...deck.filter((q) => q.wrong.length === 3), ...mix(SAMPLE_QUESTIONS).slice(0, 5)])
+  if (topics.length) await api.addTopics(topics)
   await api.createQr()
 }
 export const botReady = () => timers((later) => { for (const b of bots()) later(serverNow() + between(400, 2500), () => api.setReady(b)) })
 export const botSound = () => { bots().forEach((b) => { void api.soundOk(b) }) }
+export const botSpySound = () => { bots().forEach((b) => { void api.soundSpy(b) }) }
+/** 停歌之後先投；一半機會投中。 */
+export const botVote = () => timers((later) => {
+  const s = getRoot().spy!, k = s.key, rd = s.rounds[k], ds = Object.keys(rd.dancers)
+  for (const b of spyVoters(getRoot(), k).filter((p) => p !== ME)) { const ms = between(1500, 9000); later(s.endsAt! + ms, () => api.voteSpy(k, b, Math.random() < 0.5 ? rd.spy! : mix(ds)[0], ms)) }
+})
+/** 今輪用邊條題目：順次序。 */
+export const nextTopic = () => { const r = getRoot(), l = sortedTopics(r); return l[(r.spy!.round - 1) % l.length][0] }

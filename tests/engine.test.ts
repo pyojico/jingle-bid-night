@@ -5,6 +5,7 @@ import { connectDatabaseEmulator, getDatabase, onValue, ref, set } from 'firebas
 import { createApi, type Api } from '../src/lib/api'
 import { SAMPLE_QUESTIONS } from '../src/lib/defaults'
 import { awardHint, gameDone, teamWins, cleanTitle, quizBoard, quizPhase, quizPoints, titleKey, bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
+import { photoBoard, podium, spyBoard, spyPhase, spyTally, spyVoters } from '../src/lib/logic'
 import type { Root } from '../src/lib/types'
 
 const NS = Date.now()
@@ -321,4 +322,55 @@ test('重置進度保留玩家同禮物', async () => {
   expect(pids.map(bal)).toEqual([100, 100, 100]); expect(mc.root().sealed).toBeUndefined()
   expect(Object.values(mc.root().gifts!).every((g) => g.status === 'open' && !g.winnerPid)).toBe(true)
   await mc.api.deletePlayer(pids[0]); expect(Object.keys(mc.root().gifts!).length).toBe(2)
+})
+
+const song = (n: number) => ({ trackId: n, title: 'S' + n, artist: 'A', url: 'u' + n })
+test('臥底：人人跳一次、舞者唔可以投、只可以投舞者、每人一票、計分', async () => {
+  const pids = await join()
+  await mc.api.setPhase('individual'); await synced(); await mc.api.setGame('i4')
+  await expect((async () => mc.api.openSpy())()).rejects.toThrow('未有題目')
+  await mc.api.addTopics([{ name: 'T1', a: song(1), b: song(2) }, { name: 'T2', a: song(3), b: song(4) }]); await synced()
+  await mc.api.openSpy(); await synced()
+  const g1 = Object.keys(mc.root().spy!.rounds.r1.dancers), g2 = Object.keys(mc.root().spy!.rounds.r2.dancers)
+  expect(g1.length).toBe(5); expect(new Set([...g1, ...g2])).toEqual(new Set(pids))
+  const [t1] = Object.entries(mc.root().spyTopics!).find(([, t]) => t.name === 'T1')!
+  // 將開始時間推前，唔使真係等 5 秒倒數
+  const begin = async () => { mc.skew = -6000; await mc.api.startSpy(t1); mc.skew = 0; await synced() }
+  await begin()
+  const rd = mc.root().spy!.rounds.r1, spy = rd.spy!, v = spyVoters(mc.root(), 'r1')
+  expect(g1).toContain(spy); expect(new Set([rd.a!.trackId, rd.b!.trackId])).toEqual(new Set([1, 2]))
+  await expect(ph[0].api.voteSpy('r1', v[0], spy, 100)).rejects.toThrow() // 未停歌
+  await mc.api.stopDance(); await synced(); await new Promise((r) => setTimeout(r, 20))
+  expect(spyPhase(mc.root(), Date.now())).toBe('vote')
+  await expect(ph[0].api.voteSpy('r1', g1[0], spy, 100)).rejects.toThrow() // 舞者
+  await expect(ph[0].api.voteSpy('r1', v[0], v[1], 100)).rejects.toThrow() // 唔係舞者
+  await expect(ph[0].api.voteSpy('r2', v[0], g2[0], 100)).rejects.toThrow() // 第二輪
+  const other = g1.find((p) => p !== spy)!
+  await Promise.all(v.map((p, i) => ph[i].api.voteSpy('r1', p, i < 3 ? spy : other, 1000 * (i + 1)))); await synced()
+  await expect(ph[0].api.voteSpy('r1', v[0], other, 1)).rejects.toThrow() // 一票
+  expect(spyPhase(mc.root(), Date.now())).toBe('reveal'); expect(spyTally(mc.root(), 'r1').caught).toBe(true)
+  const b = Object.fromEntries(spyBoard(mc.root(), Date.now()).map((x) => [x.pid, x]))
+  expect([b[v[0]].score, b[v[0]].rank, b[v[1]].rank, b[v[3]].score, b[spy].score, b[other].score]).toEqual([2, 1, 2, 0, 0, 1])
+  await mc.api.settleGame(podium(Object.values(b))); await synced()
+  expect([bal(v[0]), bal(v[1]), bal(v[2]), bal(other)]).toEqual([150, 130, 120, 100])
+  // 平手 = 走甩；重玩清票；重置保留歌單
+  await mc.api.spyRound(1); await synced(); expect(spyPhase(mc.root(), Date.now())).toBe('lobby'); expect(mc.root().spy!.votes).toBeUndefined()
+  await begin(); await mc.api.stopDance(); await synced(); await new Promise((r) => setTimeout(r, 20))
+  const s2 = mc.root().spy!.rounds.r1.spy!, o2 = g1.find((p) => p !== s2)!
+  await Promise.all([ph[0].api.voteSpy('r1', v[0], s2, 5), ph[1].api.voteSpy('r1', v[1], o2, 5)]); await mc.api.closeVote(); await synced()
+  expect(spyTally(mc.root(), 'r1').caught).toBe(false); expect(spyBoard(mc.root(), Date.now()).find((x) => x.pid === s2)!.score).toBe(3)
+  await mc.api.resetProgress(); await synced(); expect(mc.root().spy).toBeUndefined(); expect(Object.keys(mc.root().spyTopics!).length).toBe(2)
+})
+test('影相任務：出題、3/2/1 分、同分同名次、金色回合 ×2；團隊賽進行中狀態', async () => {
+  const pids = await join()
+  await mc.api.setPhase('individual'); await synced(); await mc.api.setGame('i3'); await synced()
+  await mc.api.openPhoto(['一', '二'], 60); await synced(); await mc.api.nextPhoto(); await synced()
+  await mc.api.markPhoto('p1', [pids[0], pids[1], pids[2], pids[3]]); await mc.api.stopPhoto(); await synced(); await mc.api.nextPhoto(); await synced()
+  await mc.api.markPhoto('p2', [pids[4], pids[1]]); await synced()
+  await expect((async () => mc.api.nextPhoto())()).rejects.toThrow('出晒')
+  const b = photoBoard(mc.root()); expect(b.slice(0, 4).map((x) => [x.pid, x.score, x.rank])).toEqual([[pids[1], 4, 1], [pids[0], 3, 2], [pids[4], 3, 2], [pids[2], 1, 4]])
+  await mc.api.settleGame(podium(b), 2); await synced()
+  expect([0, 1, 2, 4].map((i) => bal(pids[i]))).toEqual([160, 200, 100, 160])
+  await mc.api.setPhase('team'); await mc.api.setPlaying(true); await synced(); expect(mc.root().state!.playing).toBe(true)
+  await mc.api.setGame('t2'); await synced(); expect(mc.root().state!.playing).toBeUndefined()
 })

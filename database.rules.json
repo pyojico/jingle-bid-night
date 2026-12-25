@@ -67,6 +67,15 @@
       "$a": {
         ".validate": "!newData.child('openAt').exists() || !data.child('openAt').exists() || data.child('openAt').val() === newData.child('openAt').val()"
       }
+    },
+    "spy": {
+      "votes": {
+        "$k": {
+          "$pid": {
+            ".validate": "!data.exists() && $k === root.child('spy/key').val() && now >= root.child('spy/endsAt').val() - 500 && now <= root.child('spy/voteEndsAt').val() + 800 && newData.child('ms').isNumber() && newData.child('ms').val() >= 0 && newData.child('pid').isString() && root.child('spy/rounds/' + $k + '/dancers/' + newData.child('pid').val()).exists() && !root.child('spy/rounds/' + $k + '/dancers/' + $pid).exists()"
+          }
+        }
+      }
     }
   }
 }

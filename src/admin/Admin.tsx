@@ -6,6 +6,7 @@ import { Msg, Sheet, useRun } from '../lib/ui'
 import { Auction, Choices, Sealed, Unwrap } from './AdminBids'
 import { Flow, Players, Settings, Wallet } from './AdminCore'
 import { HuntPanel } from './AdminGames'
+import { PhotoPrompts, SpyTopics } from './AdminParty'
 import { QuestionBank } from './AdminQuiz'
 import McGate from './McGate'
 import { Now } from './Now'
@@ -20,9 +21,9 @@ export const Card = ({ title, children, right }: { title?: string; children: Rea
 
 const TABS = [['now', '而家'], ['wallet', '錢包'], ['players', '玩家'], ['more', '更多']] as const
 type Tab = (typeof TABS)[number][0]
-type More = 'flow' | 'bank' | 'qr' | 'auction' | 'choice' | 'sealed' | 'unwrap' | 'settings'
+type More = 'flow' | 'bank' | 'spy' | 'photo' | 'qr' | 'auction' | 'choice' | 'sealed' | 'unwrap' | 'settings'
 const MORE: { title: string; items: [More, string, string][] }[] = [
-  { title: '派對前準備', items: [['bank', '題庫', '搜歌、加知識題'], ['qr', '獎金賽 QR', '生成、列印、對照表'], ['flow', '環節同 game', '跳環節、改名、改規則'], ['settings', '設定同備份', '玩家數、重置、匯出']] },
+  { title: '派對前準備', items: [['bank', '題庫', '估歌王嘅歌同知識題'], ['spy', '臥底歌單', '每條題目兩首歌'], ['photo', '影相題目', '一行一條'], ['qr', '獎金賽 QR', '生成、列印、對照表'], ['flow', '環節同 game', '跳環節、改名、改規則'], ['settings', '設定同備份', '玩家數、重置、匯出']] },
   { title: '翻查同補救', items: [['choice', '2 選 1', '睇結果、撤回揭曉'], ['auction', '明拍', '成交列表、取消成交'], ['sealed', '暗拍', '成交列表、手動派'], ['unwrap', '拆禮物', '邊份未揭']] },
 ]
 
@@ -72,7 +73,7 @@ export function Panel() {
         </div>))}
       <main className="mx-auto max-w-4xl p-3 pb-24 space-y-3">
         {tab === 'now' ? <Now toPlayers={() => setTab('players')} /> : tab === 'wallet' ? <Wallet /> : tab === 'players' ? <Players />
-          : more ? <><button className="btn" onClick={() => setMore(null)}>‹ 更多</button>{{ flow: <Flow />, bank: <QuestionBank />, qr: <HuntPanel part="qr" />, auction: <Auction />, choice: <Choices />, sealed: <Sealed />, unwrap: <Unwrap />, settings: <Settings /> }[more]}</>
+          : more ? <><button className="btn" onClick={() => setMore(null)}>‹ 更多</button>{{ flow: <Flow />, bank: <QuestionBank />, spy: <SpyTopics />, photo: <PhotoPrompts />, qr: <HuntPanel part="qr" />, auction: <Auction />, choice: <Choices />, sealed: <Sealed />, unwrap: <Unwrap />, settings: <Settings /> }[more]}</>
           : <>{MORE.map((m) => <Card key={m.title} title={m.title}><ul className="divide-y divide-line">{m.items.map(([id, name, sub]) => <li key={id}><button className="w-full min-h-[56px] py-2 flex items-center justify-between gap-3 text-left" onClick={() => { setMore(id); scrollTo(0, 0) }}><span><span className="block">{name}</span><span className="block text-xs text-ink2">{sub}</span></span><span className="text-ink3">›</span></button></li>)}</ul></Card>)}
             {!sandbox && <a href="/test" target="_blank" rel="noreferrer" className="btn w-full flex items-center justify-center">試玩同全流程彩排 ↗</a>}</>}
       </main>

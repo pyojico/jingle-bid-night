@@ -9,7 +9,7 @@ export interface Player {
   name: string; nameKey: string; avatar: string; team?: Team | null
   balance: number; deviceUid?: string | null; createdAt: number
 }
-export type GameKind = 'none' | 'reaction' | 'hunt' | 'quiz'
+export type GameKind = 'none' | 'reaction' | 'hunt' | 'quiz' | 'spy' | 'photo'
 export interface Game {
   name: string; type: 'individual' | 'team'; rounds: number; ruleText: string; order: number
   noRank?: boolean // 唔計入個人賽排名（例如獎金賽）
@@ -53,6 +53,7 @@ export interface State {
   auction?: { name: string; price: number; pid?: string | null; soldAt?: number | null } | null
   unwrap?: { giftNo: number; openedAt?: number | null } | null
   award?: string | null
+  playing?: boolean | null // 團隊賽：規則頁 → 進行中
 }
 /** 神經反應力。key = 'r' + round；times 由手機本地計，每回合只可以寫一次。 */
 export interface Reaction { run: string; round: number; key: string; startedAt: number; greenAt: number; times?: Map<Map<number>>; paid?: boolean }
@@ -74,11 +75,23 @@ export interface Quiz {
   idx: number; key: string; startAt?: number; endsAt?: number
   answers?: Map<Map<{ option: number; ms: number }>>; sound?: Map<true>; paid?: boolean
 }
+/** 誰是臥底：一條題目 = 兩首歌；開始嗰下先抽邊首係臥底歌。 */
+export interface SpyTopic { name: string; a: Song; b: Song; order: number }
+/** a = 大隊首歌，b = 臥底首歌。 */
+export interface SpyRound { dancers: Map<true>; topicId?: string; topic?: string; a?: Song; b?: Song; spy?: string }
+export interface Spy {
+  run: string; gameId?: string | null; round: number; key: string; rounds: Map<SpyRound>
+  startAt?: number | null; endsAt?: number | null; voteEndsAt?: number | null
+  votes?: Map<Map<{ pid: string; ms: number }>>; sound?: Map<true>
+}
+/** 影相任務：相喺 WhatsApp group，網站出題、倒數同記頭 3 名。idx 0 = 未開始。 */
+export interface Photo { run: string; gameId?: string | null; prompts: Map<string>; total: number; limit: number; idx: number; key: string; startAt?: number; endsAt?: number; wins?: Map<Map<number>> }
 /** 每個 game 嘅結果。ts = 已經定咗；撤回就 attempt + 1，等 ledger id 唔會撞。auto = 網站 game 自己派嘅。 */
 export interface GameResult { attempt: number; ts?: number; win?: Map<number>; team?: Team | 'tie'; mult?: number; ids?: Map<string>; auto?: boolean }
 /** 獎項 / 隱藏獎金。ids: pid → ledger id；openAt 之前大螢幕未揭。 */
 export interface Award { attempt: number; name: string; openAt?: number; ids?: Map<string> }
 export interface Root {
+  spyTopics?: Map<SpyTopic>; spy?: Spy; photoPrompts?: string; photo?: Photo
   results?: Map<GameResult>; awards?: Map<Award>
   questions?: Map<Question>; quiz?: Quiz
   reaction?: Reaction; qr?: Map<QrItem>; hunt?: Hunt

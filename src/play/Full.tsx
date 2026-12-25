@@ -5,7 +5,7 @@ import { choiceStatus, huntStatus, phaseChoice } from '../lib/logic'
 import { useNow, useStore } from '../lib/store'
 import { Room } from '../player/PlayerApp'
 import { Cards } from './Cards'
-import { botAnswer, botBid, botHunt, botPick, botReact, botReady, botSound, ME } from './sandbox'
+import { botAnswer, botBid, botHunt, botPick, botReact, botReady, botSound, botSpySound, botVote, ME } from './sandbox'
 
 const Screen = lazy(() => import('../screen/Screen'))
 type View = 'mc' | 'phone' | 'screen'
@@ -20,17 +20,19 @@ export default function Full({ back, again }: { back: () => void; again: () => v
   const now = useNow(300)
   const [view, setView] = useState<View>('mc'), [wide, setWide] = useState(() => matchMedia(WIDE).matches)
   useEffect(() => { const m = matchMedia(WIDE), f = () => setWide(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [])
-  const x = root.reaction, q = root.quiz, h = root.hunt, rid = state.sealedRound ?? '', bidding = root.sealed?.[rid]?.status === 'bidding'
+  const x = root.reaction, q = root.quiz, h = root.hunt, sp = root.spy, ph = root.photo, rid = state.sealedRound ?? '', bidding = root.sealed?.[rid]?.status === 'bidding'
   const n = phaseChoice(state.phase) ?? 0, c = root.choices?.[`c${n}`], picking = !!n && choiceStatus(c, now) === 'open'
   useEffect(() => (state.rulesOpen ? botReady() : undefined), [state.rulesOpen, state.gameId])
   useEffect(() => (x ? botReact() : undefined), [x?.startedAt])
   useEffect(() => { if (q) botSound() }, [q?.run])
   useEffect(() => (q?.startAt ? botAnswer() : undefined), [q?.startAt])
   useEffect(() => (h ? botHunt() : undefined), [h?.run])
+  useEffect(() => { if (sp) botSpySound() }, [sp?.run])
+  useEffect(() => (sp?.endsAt ? botVote() : undefined), [sp?.key, sp?.endsAt])
   useEffect(() => (picking ? botPick(n) : undefined), [n, picking])
   useEffect(() => (bidding ? botBid() : undefined), [rid, bidding])
   // 手機上：MC 撳開始而你要即刻玩，就自動轉去玩家畫面
-  const cue = [state.rulesOpen && `r${state.gameId}`, x?.startedAt, q?.run, q?.startAt, h?.run, picking && `c${n}`, bidding && rid].filter(Boolean).join()
+  const cue = [state.rulesOpen && `r${state.gameId}`, x?.startedAt, q?.run, q?.startAt, h?.run, sp && `s${sp.run}${sp.key}`, sp?.startAt, ph?.startAt, picking && `c${n}`, bidding && rid].filter(Boolean).join()
   const last = useRef(cue)
   useEffect(() => { if (cue.length && cue !== last.current && cue.length >= last.current.length) { setView('phone'); scrollTo(0, 0) } last.current = cue }, [cue])
 

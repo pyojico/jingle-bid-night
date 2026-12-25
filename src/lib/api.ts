@@ -4,8 +4,8 @@
  */
 import { get, increment, push, ref, remove, runTransaction, set, update, type Database } from 'firebase/database'
 import { AVATARS, DEFAULT_CONFIG, DEFAULT_GAMES, DEFAULT_STATE, PHASES } from './defaults'
-import { cleanName, eligible, gamesOf, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift } from './logic'
-import type { Config, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Question, Root, State, Team, Where } from './types'
+import { cleanName, eligible, gamesOf, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift, DANCE_SEC, SPY_LEAD, spyGroups, sortedTopics, VOTE_SEC } from './logic'
+import type { Config, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Question, Root, Song, SpyTopic, State, Team, Where } from './types'
 
 export interface Entry { id?: string; pid: string; delta: number; reason: string; ts?: number; kind?: 'coin' | 'win'; refId?: string; undoOf?: string }
 export class UserError extends Error {}
@@ -134,7 +134,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       const midRound = !!rd && ['shown', 'bidding', 'tie'].includes(rd.status) // 誤撳走再返嚟，今輪要仲喺度
       const gameId = games.some(([id]) => id === cur) ? cur : games[0]?.[0] ?? null
       return write({
-        'state/phase': phase, 'state/gameId': gameId, 'state/rulesOpen': false, 'state/view': 'game', 'state/award': null, ready: null,
+        'state/phase': phase, 'state/gameId': gameId, 'state/rulesOpen': false, 'state/view': 'game', 'state/award': null, 'state/playing': null, ready: null,
         ...(gameId !== cur ? { 'state/roundNo': 1 } : {}),
         ...(phase === 'swap' || phase === 'chaos_auction' ? { 'state/auction': null } : {}),
         ...(phase === 'sealed' && !midRound ? { 'state/sealedRound': null } : {}),
@@ -145,7 +145,8 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       const next = PHASES[PHASES.findIndex((p) => p.id === st().phase) + d]
       return next ? api.setPhase(next.id) : Promise.resolve()
     },
-    setGame: (id: string) => write({ 'state/gameId': id, 'state/roundNo': 1, 'state/rulesOpen': false, 'state/view': 'game', ready: null }),
+    setGame: (id: string) => write({ 'state/gameId': id, 'state/roundNo': 1, 'state/rulesOpen': false, 'state/view': 'game', 'state/playing': null, ready: null }),
+    setPlaying: (on: boolean) => write({ 'state/playing': on || null, 'state/view': 'game' }),
     setRoundNo: (n: number) => set(at('state/roundNo'), n),
     setView: (v: 'game' | 'rank') => set(at('state/view'), v),
     setRules: (open: boolean) => write({ 'state/rulesOpen': open, 'state/view': 'game', ...(open ? { ready: null } : {}) }),
@@ -174,6 +175,59 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       if (!win.length) throw new UserError('冇人有成績')
       await write(money(win.map((b) => ({ id: `react_${x.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'reaction/paid': true, ...autoResult() }).u)
     },
+
+    // ── 誰是臥底音樂版 ──
+    addTopics(ts: Omit<SpyTopic, 'order'>[]) {
+      const base = sortedTopics(getRoot()).slice(-1)[0]?.[1].order ?? 0
+      return write(Object.fromEntries(ts.map((t, i) => [`spyTopics/${key()}`, { ...t, order: base + i + 1 }])))
+    },
+    deleteTopic: (id: string) => remove(at(`spyTopics/${id}`)),
+    /** 開局：分好兩批舞者，等大家測試耳機。 */
+    openSpy() {
+      const pids = Object.keys(getRoot().players ?? {})
+      if (pids.length < 4) throw new UserError('最少要 4 個玩家')
+      if (!sortedTopics(getRoot()).length) throw new UserError('未有題目，去「更多 → 臥底歌單」加')
+      const rounds = Object.fromEntries(spyGroups(pids).map((g, i) => [`r${i + 1}`, { dancers: Object.fromEntries(g.map((p) => [p, true])) }]))
+      return write({ spy: { run: key(), gameId: st().gameId ?? null, round: 1, key: 'r1', rounds }, 'state/rulesOpen': false, 'state/view': 'game', 'state/roundNo': 1 })
+    },
+    soundSpy: (pid: string) => set(at(`spy/sound/${pid}`), true),
+    /** 抽臥底、抽邊首係臥底歌，派歌去手機，倒數完一齊播。 */
+    startSpy(topicId: string) {
+      const s = getRoot().spy, t = getRoot().spyTopics?.[topicId]
+      if (!s || !t) throw new UserError('揀條題目先')
+      const d = Object.keys(s.rounds[s.key].dancers ?? {}).filter((p) => getRoot().players?.[p])
+      if (d.length < 2) throw new UserError('舞者唔夠，重新分組')
+      const songs: Song[] = Math.random() < 0.5 ? [t.a, t.b] : [t.b, t.a], go = now() + SPY_LEAD, end = go + DANCE_SEC * 1000
+      return write({
+        [`spy/rounds/${s.key}`]: { dancers: Object.fromEntries(d.map((p) => [p, true])), topicId, topic: t.name, a: songs[0], b: songs[1], spy: d[Math.floor(Math.random() * d.length)] },
+        [`spy/votes/${s.key}`]: null, 'spy/startAt': go, 'spy/endsAt': end, 'spy/voteEndsAt': end + VOTE_SEC * 1000,
+        'state/rulesOpen': false, 'state/view': 'game',
+      })
+    },
+    /** 停歌，即刻投票。 */
+    stopDance: () => write({ 'spy/endsAt': now(), 'spy/voteEndsAt': now() + VOTE_SEC * 1000 }),
+    closeVote: () => set(at('spy/voteEndsAt'), now() - 1000),
+    voteSpy: (k: string, pid: string, target: string, ms: number) => set(at(`spy/votes/${k}/${pid}`), { pid: target, ms: Math.max(0, Math.round(ms)) }),
+    /** 去第 n 輪；同一輪再嚟 = 重玩。 */
+    spyRound: (n: number) => write({ 'spy/round': n, 'spy/key': `r${n}`, 'spy/startAt': null, 'spy/endsAt': null, 'spy/voteEndsAt': null, [`spy/votes/r${n}`]: null, 'state/roundNo': n }),
+    closeSpy: () => remove(at('spy')),
+
+    // ── 影相任務 ──
+    savePrompts: (text: string) => set(at('photoPrompts'), text),
+    openPhoto(prompts: string[], limit: number) {
+      if (!prompts.length) throw new UserError('未有題目，去「更多 → 影相題目」加')
+      return write({ photo: { run: key(), gameId: st().gameId ?? null, prompts: Object.fromEntries(prompts.map((p, i) => [`p${i + 1}`, p])), total: prompts.length, limit, idx: 0, key: 'p0' }, 'state/rulesOpen': false, 'state/view': 'game' })
+    },
+    nextPhoto() {
+      const x = getRoot().photo
+      if (!x || x.idx >= x.total) throw new UserError('題目出晒')
+      const go = now() + 3000
+      return write({ 'photo/idx': x.idx + 1, 'photo/key': `p${x.idx + 1}`, 'photo/startAt': go, 'photo/endsAt': go + x.limit * 1000 })
+    },
+    stopPhoto: () => set(at('photo/endsAt'), now()),
+    /** 今題頭 3 名，次序 = 快慢。 */
+    markPhoto: (k: string, order: string[]) => set(at(`photo/wins/${k}`), Object.fromEntries(order.slice(0, 3).map((p, i) => [p, i + 1]))),
+    closePhoto: () => remove(at('photo')),
 
     // ── 問答 / 估歌王 ──
     saveQuestion(id: string | null, q: Question) {
@@ -289,7 +343,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       if (team !== 'tie' && !list.length) throw new UserError(team ? '呢隊冇人，去「玩家」分隊先' : '揀得獎人先')
       await write(money(list.map((e) => ({ ...e, id: lid(e.pid) })), {
         [`results/${id}`]: { attempt, ts: now(), mult, ...(team ? { team } : { win }), ids: Object.fromEntries(list.map((e) => [e.pid, lid(e.pid)])) },
-        'state/rulesOpen': false, 'state/view': 'game',
+        'state/rulesOpen': false, 'state/view': 'game', 'state/playing': null,
       }).u)
     },
     async undoGame(id: string) {
@@ -522,7 +576,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
     /** 綵排完用：保留玩家、隊伍、裝置同禮物登記，其他由頭嚟過。 */
     resetProgress() {
       const r = getRoot(), c = cfg(), ledger: Record<string, unknown> = {}
-      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null, results: null, awards: null }
+      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null, spy: null, photo: null, results: null, awards: null }
       for (const pid in r.players ?? {}) { u[`players/${pid}/balance`] = c.startCoins; const [i, e] = startEntry(pid, c.startCoins); ledger[i] = e }
       for (const k in r.gifts ?? {}) {
         u[`gifts/${k}/status`] = 'open'
@@ -530,7 +584,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       }
       return write({ ...u, ledger })
     },
-    async wipe() { const { qr, questions } = getRoot(); await set(ref(db), { qr: qr ?? null, questions: questions ?? null }); await api.ensureInit() },
+    async wipe() { const { qr, questions, spyTopics, photoPrompts } = getRoot(); await set(ref(db), { qr: qr ?? null, questions: questions ?? null, spyTopics: spyTopics ?? null, photoPrompts: photoPrompts ?? null }); await api.ensureInit() },
   }
 
   function assign(id: string, giftNo: number, pid: string, price: number, result: Record<string, unknown>, startedAt?: number) {
