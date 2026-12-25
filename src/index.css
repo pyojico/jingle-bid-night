@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #0E0C0B; --card: #171412; --line: rgba(176,141,87,.28);
+  --gold: #B08D57; --gold-hi: #D9B97A;
+  --text: #EDE6DA; --text-2: #9A9088; --text-3: #6E655E;
+  --red-bg: #5A1B1F; --red-fg: #E9C2BC; --white-bg: #D6CFC3; --white-fg: #1E1A17; --success: #1F4D3F;
+  color-scheme: dark;
+}
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--text); font-family: "Noto Sans TC", "PingFang HK", sans-serif; overscroll-behavior-y: none; }
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:disabled { opacity: .35; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+
+@layer components {
+  .en { @apply font-serif uppercase; letter-spacing: .3em; margin-right: -.3em; }
+  .card { @apply bg-card border border-line rounded-card; }
+  .btn { @apply border border-line rounded-card px-4 min-h-[44px] text-ink font-sans bg-transparent; }
+  .btn-gold { @apply rounded-card px-4 min-h-[48px] font-serif font-semibold border border-gold text-bg bg-gold; }
+  .btn-on { @apply border-gold text-goldhi; background: rgba(176,141,87,.14); }
+  .btn-red { @apply rounded-card px-4 min-h-[44px] bg-redbg text-redfg border border-redbg; }
+  .field { @apply w-full bg-bg border border-line rounded-card px-3 min-h-[46px] text-ink; font-size: 16px; }
+  .field::placeholder { color: var(--text-3); }
+}
+.marble {
+  background:
+    radial-gradient(120% 80% at 15% 0%, rgba(237,230,218,.045), transparent 55%),
+    radial-gradient(90% 70% at 90% 100%, rgba(176,141,87,.06), transparent 60%), var(--bg);
+}
+@keyframes fade { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+@keyframes pop { 0% { opacity: 0; transform: scale(.8) } 60% { transform: scale(1.04) } 100% { opacity: 1; transform: none } }
+@keyframes sheet { from { transform: translateY(100%) } to { transform: none } }
+@keyframes flip { from { transform: perspective(900px) rotateY(90deg); opacity: .3 } to { transform: none; opacity: 1 } }
+@keyframes shuffle { 50% { transform: translateY(-5px) rotate(-1.5deg) } }
+.a-fade { animation: fade .45s ease both } .a-pop { animation: pop .5s ease both }
+.a-sheet { animation: sheet .3s ease both } .a-flip { animation: flip .55s ease both }
+.a-shuffle { animation: shuffle .32s ease infinite }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+/* 獎金賽 QR：A4 直向 3 × 5 */
+.print-root { position: fixed; inset: 0; z-index: 60; overflow: auto; background: #fff; color: #1E1A17; }
+.print-grid { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 190mm; margin: 0 auto; }
+.print-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 55mm; border: 1px dashed #bbb; font-family: Cinzel, serif; break-inside: avoid; }
+.print-cell img { width: 43mm; height: 43mm; max-width: 90%; object-fit: contain; }
+@page { size: A4 portrait; margin: 9mm; }
+@media print {
+  body { background: #fff; }
+  #root, .no-print { display: none !important; }
+  .print-root { position: static; overflow: visible; }
+}

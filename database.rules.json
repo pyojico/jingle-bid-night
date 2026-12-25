@@ -1,0 +1,53 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    ".write": "auth != null",
+    "players": {
+      "$pid": {
+        ".validate": "newData.hasChildren(['name', 'nameKey', 'balance'])",
+        "balance": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
+    },
+    "ledger": {
+      "$id": {
+        ".validate": "newData.hasChildren(['pid', 'amount', 'ts', 'nonce']) && (!data.exists() || data.child('nonce').val() === newData.child('nonce').val())"
+      }
+    },
+    "choices": {
+      "$c": {
+        "picks": {
+          "$pid": {
+            ".validate": "root.child('choices/' + $c + '/openedAt').exists() && !root.child('choices/' + $c + '/result').exists() && (!root.child('choices/' + $c + '/closesAt').exists() || now <= root.child('choices/' + $c + '/closesAt').val() + 800)"
+          }
+        }
+      }
+    },
+    "sealed": {
+      "$r": {
+        "bids": {
+          "$pid": {
+            ".validate": "root.child('sealed/' + $r + '/status').val() === 'bidding' && now <= root.child('sealed/' + $r + '/deadline').val() + 800 && newData.child('amount').isNumber() && newData.child('amount').val() >= 0 && newData.child('amount').val() <= root.child('players/' + $pid + '/balance').val()"
+          }
+        }
+      }
+    },
+    "reaction": {
+      "times": {
+        "$k": {
+          "$pid": {
+            ".validate": "!data.exists() && newData.isNumber() && newData.val() >= 0 && newData.val() <= 999 && $k === root.child('reaction/key').val()"
+          }
+        }
+      }
+    },
+    "hunt": {
+      "claims": {
+        "$t": {
+          ".validate": "data.exists() ? data.child('pid').val() === newData.child('pid').val() : now <= root.child('hunt/endsAt').val() + 800"
+        }
+      }
+    }
+  }
+}

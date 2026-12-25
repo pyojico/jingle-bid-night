@@ -1,0 +1,35 @@
+{
+  "name": "jingle-bid-night",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "emu": "firebase emulators:exec --only auth --project demo-xmas \"node scripts/dev-db.mjs\"",
+    "seed": "node scripts/seed.mjs",
+    "test": "firebase emulators:exec --only auth --project demo-xmas \"node scripts/dev-db.mjs npx vitest run\"",
+    "build": "tsc --noEmit && vite build",
+    "deploy": "npm run build && firebase deploy --only hosting,database"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1",
+    "qr-scanner": "^1.4.2",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^6.30.6"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7",
+    "ws": "^8.23.4"
+  }
+}

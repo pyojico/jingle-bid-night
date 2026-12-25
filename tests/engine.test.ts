@@ -1,0 +1,255 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app'
+import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth'
+import { connectDatabaseEmulator, getDatabase, onValue, ref, set } from 'firebase/database'
+import { createApi, type Api } from '../src/lib/api'
+import { bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
+import type { Root } from '../src/lib/types'
+
+const NS = Date.now()
+interface Client { app: FirebaseApp; api: Api; uid: string; root: () => Root; db: any; skew: number }
+const clients: Client[] = []
+async function client(name: string): Promise<Client> {
+  const app = initializeApp({ apiKey: 'demo', projectId: 'demo-xmas', databaseURL: `http://127.0.0.1:9000?ns=test-${NS}` }, name)
+  const auth = getAuth(app); connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+  const db = getDatabase(app); connectDatabaseEmulator(db, '127.0.0.1', 9000)
+  const uid = (await signInAnonymously(auth)).user.uid
+  let root: Root = {}
+  await new Promise<void>((ok) => onValue(ref(db), (s) => { root = s.val() ?? {}; ok() }))
+  const c: Client = { app, uid, db, root: () => root, skew: 0, api: null as any }
+  c.api = createApi(db, () => root, () => Date.now() + c.skew)
+  clients.push(c)
+  return c
+}
+const until = async (f: () => unknown) => { for (let i = 0; i < 200; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 25)) } throw new Error('timeout: ' + f) }
+let mc: Client, ph: Client[]
+const pidOf = (n: string) => Object.entries(mc.root().players ?? {}).find(([, p]) => p.name === n)![0]
+const bal = (pid: string) => mc.root().players![pid].balance
+const round = () => mc.root().sealed![mc.root().state!.sealedRound!]
+const synced = async () => { await set(ref(mc.db, 'ping'), Math.random()); const v = (mc.root() as any).ping; await until(() => clients.every((c) => (c.root() as any).ping === v)) }
+
+beforeAll(async () => { mc = await client('mc'); ph = await Promise.all(Array.from({ length: 10 }, (_, i) => client('p' + i))) })
+afterAll(() => Promise.all(clients.map((c) => deleteApp(c.app))))
+beforeEach(async () => { await mc.api.wipe(); await synced() })
+async function join(n = 10) {
+  if (n !== 10) { await mc.api.setConfig({ playerCount: n }); await synced() }
+  await Promise.all(ph.slice(0, n).map((c, i) => c.api.login('P' + i, '✦', c.uid)))
+  await synced()
+  const pids = Array.from({ length: n }, (_, i) => pidOf('P' + i))
+  await Promise.all(ph.slice(0, n).map((c, i) => c.api.registerGift(pids[i], ['a' + i, 'b', 'c'], 0)))
+  await synced()
+  return pids
+}
+
+test('10 人同時登入登記，號碼唔重複；第 11 個冇號碼', async () => {
+  const pids = await join()
+  expect(new Set(pids).size).toBe(10)
+  expect(Object.keys(mc.root().gifts!).map((k) => +k.slice(1)).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  await expect(ph[0].api.registerGift(pids[0], ['x', 'y', 'z'], 0)).rejects.toThrow('已經登記')
+  await expect(ph[0].api.registerGift('other', ['x', 'y', 'z'], 0)).rejects.toThrow('號碼派晒')
+  expect(Object.values(mc.root().ledger!).filter((e) => e.reason === '開局').length).toBe(10)
+})
+
+test('同名同時登入只會有一個玩家；換裝置要批准', async () => {
+  const r = await Promise.all([ph[0].api.login('Bev', '✦', ph[0].uid), ph[1].api.login('  bEV ', '☾', ph[1].uid)])
+  await synced()
+  expect(r.sort()).toEqual(['joined', 'pending'])
+  expect(Object.keys(mc.root().players!).length).toBe(1)
+  const pid = Object.keys(mc.root().players!)[0], q = mc.root().deviceRequests![pid].uid
+  expect(mc.root().players![pid].deviceUid).not.toBe(q)
+  await mc.api.approveDevice(pid)
+  expect(mc.root().players![pid].deviceUid).toBe(q)
+  expect(mc.root().deviceRequests).toBeUndefined()
+  expect(() => mc.api.rename(pid, ' ')).toThrow()
+})
+
+test('預先加名單，玩家打名直接入', async () => {
+  expect(await mc.api.addPlayers(['Una', 'una ', 'Rb'])).toBe(2); await synced()
+  expect(await ph[0].api.login('UNA', '☾', ph[0].uid)).toBe('joined'); await synced()
+  expect(mc.root().players![pidOf('Una')].deviceUid).toBe(ph[0].uid)
+})
+
+test('錢包：夾到 0、撤回、兩部 admin 同時撤回只退一次', async () => {
+  const [a, b] = await join(2)
+  expect(await mc.api.adjust([a, b], -150, 'x')).toEqual(['P0', 'P1'])
+  expect(bal(a)).toBe(0); await synced()
+  const id = Object.entries(mc.root().ledger!).find(([, e]) => e.pid === a && e.reason === 'x')![0]
+  const rs = await Promise.allSettled([mc.api.undo(id), ph[1].api.undo(id)])
+  await synced()
+  expect(rs.filter((r) => r.status === 'fulfilled').length).toBe(1)
+  expect(bal(a)).toBe(100)
+  expect(() => mc.api.rename(a, 'p1')).toThrow('已經有人用')
+})
+
+test('明拍：唔夠幣無效；取消成交退幣', async () => {
+  const [a] = await join(2)
+  await expect(mc.api.sellLot('相機', a, 101)).rejects.toThrow('出價無效')
+  await mc.api.sellLot('相機', a, 80); expect(bal(a)).toBe(20)
+  const lot = Object.keys(mc.root().swapLots!)[0]
+  await mc.api.undo('lot_' + lot)
+  expect(bal(a)).toBe(100); expect(mc.root().swapLots![lot].cancelled).toBe(true)
+  await expect(mc.api.cancelLot(lot)).rejects.toThrow()
+})
+
+test('2 選 1 結算表', () => {
+  const pl: any = Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['p' + i, { balance: 101 }]))
+  const picks = (n: number): any => Object.fromEntries(Array.from({ length: n }, (_, i) => ['p' + i, { option: 'A' }]))
+  const o = { top: ['p0'], bottom: ['p9'], threshold: 6 }
+  const c1 = settleChoice(1, pl, { p0: { option: 'A', ts: 0 }, p1: { option: 'A', ts: 0 }, p9: { option: 'B', ts: 0 } }, o).payouts
+  expect([c1.p0, c1.p1, c1.p9, c1.p5]).toEqual([40, 10, 60, 10])
+  const c2 = (n: number) => { const p = settleChoice(2, pl, picks(n), o).payouts; return [p.p0, p.p9] }
+  expect([c2(10), c2(9), c2(6), c2(5)]).toEqual([[100, 100], [40, 70], [40, 70], [0, 20]])
+  expect(['×2', '×1.5', '+80', '+30', '÷2', '歸零'].map((c) => chanceDelta(c, 101))).toEqual([101, 50, 80, 30, -51, -71])
+  expect(settleChoice(3, pl, {}, o).payouts.p0).toBe(30)
+})
+
+test('2 選 1 流程：截止後揀唔到、揭曉、撤回再揭', async () => {
+  const [a, b] = await join(2)
+  await expect(ph[0].api.pick(1, a, 'A')).rejects.toThrow()
+  await mc.api.startChoice(1, 0); await ph[0].api.pick(1, a, 'A'); await ph[0].api.pick(1, a, 'B')
+  mc.skew = -1000; await mc.api.closeChoice(1); mc.skew = 0
+  await expect(ph[1].api.pick(1, b, 'A')).rejects.toThrow(); await synced()
+  await mc.api.revealChoice(1, [a], []); expect(bal(a)).toBe(110)
+  expect(shownBalance(mc.root(), a, Date.now())).toBe(100) // 未翻牌唔劇透
+  await expect(mc.api.revealChoice(1, [], [a])).rejects.toThrow('已經揭曉')
+  await mc.api.undoReveal(1); expect(bal(a)).toBe(100)
+  await mc.api.revealChoice(1, [], [a]); expect([bal(a), bal(b)]).toEqual([160, 110])
+})
+
+test('個人賽參考分唔計獎金賽同撤回', async () => {
+  const [a] = await join(2)
+  await mc.api.setPhase('individual'); await mc.api.adjust([a], 50, 'I')
+  await mc.api.setGame('i5'); await mc.api.adjust([a], 70, 'QR')
+  expect(soloScores(mc.root())[a]).toBe(50)
+  expect(ranking(mc.root(), Date.now() + 9e5)[0].pid).toBe(a)
+})
+
+async function play(bids: Record<number, number>, pids: string[]) {
+  await mc.api.nextGift()
+  const id = mc.root().state!.sealedRound!
+  if (round().status !== 'shown') return id
+  await mc.api.startBidding(id); await synced()
+  for (const i in bids) await ph[+i].api.bid(id, pids[+i], bids[i]).catch(() => {})
+  await synced()
+  return id
+}
+test('暗拍：超額 / 過時被 server 擋；兩部 admin 同時結算只扣一次', async () => {
+  const pids = await join(3)
+  await mc.api.nextGift(); const id = mc.root().state!.sealedRound!; await synced()
+  const [x, y] = eligible(mc.root(), round().giftNo), cx = ph[pids.indexOf(x)], cy = ph[pids.indexOf(y)]
+  await expect(cx.api.bid(id, x, 10)).rejects.toThrow() // 未開始
+  await mc.api.startBidding(id); await synced()
+  expect(() => cx.api.bid(id, x, 101)).toThrow('唔夠幣')
+  await expect(set(ref(cx.db, `sealed/${id}/bids/${x}`), { amount: 101, ts: 0 })).rejects.toThrow()
+  await cx.api.bid(id, x, 30); await cx.api.bid(id, x, 60); await cy.api.bid(id, y, 40); await synced()
+  await Promise.allSettled([mc.api.settle(id), ph[2].api.settle(id)]); await synced()
+  expect(round().result!.winnerPid).toBe(x); expect(bal(x)).toBe(40); expect(bal(y)).toBe(100)
+  expect(round().result!.ordered!.map((o) => o.amount)).toEqual([40, 60])
+  await expect(cy.api.bid(id, y, 90)).rejects.toThrow()
+  await mc.api.undo('sealed_' + id); expect(bal(x)).toBe(100); expect(wonGift(mc.root(), x)).toBeNull()
+})
+test('暗拍：平手揀贏家', async () => {
+  const pids = await join(3)
+  const id = await play({ 0: 50, 1: 50, 2: 50 }, pids)
+  await expect(mc.api.nextGift()).rejects.toThrow('今輪未完')
+  await mc.api.setPhase('unwrap'); await mc.api.setPhase('sealed'); expect(mc.root().state!.sealedRound).toBe(id)
+  await mc.api.settle(id); expect(round().status).toBe('tie')
+  const owner = mc.root().gifts!['g' + round().giftNo].ownerPid
+  expect(round().result!.tie).toHaveLength(2) // 送禮人唔計
+  await expect(mc.api.breakTie(id, owner)).rejects.toThrow()
+  const w = round().result!.tie![1]; await mc.api.breakTie(id, w); expect(bal(w)).toBe(50)
+})
+test('暗拍：全部放棄 → 流拍排尾', async () => {
+  const pids = await join(3)
+  const id = await play({ 0: 0 }, pids), no = round().giftNo
+  await mc.api.settle(id)
+  expect(mc.root().gifts!['g' + no].status).toBe('queued')
+  for (let i = 0; i < 20; i++) expect((sealedPlan(mc.root()) as any).giftNo).not.toBe(no)
+})
+test('暗拍全程隨機跑多次：人人一份、冇人攞自己份、數啱', async () => {
+  let swaps = 0
+  for (let t = 0; t < 12; t++) {
+    await mc.api.wipe(); await synced()
+    const n = t % 2 ? 3 : 4, pids = await join(n)
+    for (let k = 0; k < 40 && sealedPlan(mc.root()).kind !== 'done'; k++) {
+      const plan = sealedPlan(mc.root()).kind
+      const id = await play(Object.fromEntries(pids.map((_, i) => [i, Math.floor(Math.random() * 4) * 10])), pids)
+      if (plan === 'swap') {
+        swaps++
+        const before = JSON.stringify(mc.root().gifts)
+        await mc.api.cancelSealed(id); expect(sealedPlan(mc.root()).kind).toBe('swap'); await mc.api.nextGift()
+        expect(Object.values(JSON.parse(before)).map((g: any) => g.winnerPid)).toEqual(Object.values(mc.root().gifts!).map((g) => g.winnerPid))
+      }
+      if (round().status === 'bidding') { await mc.api.settle(id); if (round().status === 'tie') await mc.api.breakTie(id, round().result!.tie![0]) }
+      await synced()
+    }
+    for (const p of pids) {
+      const w = wonGift(mc.root(), p); expect(w).not.toBeNull(); expect(w![1].ownerPid).not.toBe(p)
+      expect(giftOf(mc.root(), p)).not.toBeNull()
+      expect(bal(p)).toBe(Object.values(mc.root().ledger!).filter((e) => e.pid === p).reduce((s, e) => s + e.amount, 0))
+    }
+  }
+  console.log('swap cases hit:', swaps)
+}, 120000)
+test('反應力：每回合只計第一下、冇撳當 999、同分同獎、只派一次', async () => {
+  const [a, b, c, d] = await join(4)
+  await mc.api.setPhase('individual'); await mc.api.setGame('i1'); await synced()
+  await expect(ph[0].api.tapReaction('r1', a, 200)).rejects.toThrow() // 未開始
+  await mc.api.startReaction(1); await synced()
+  await ph[0].api.tapReaction('r1', a, 200)
+  await expect(ph[0].api.tapReaction('r1', a, 100)).rejects.toThrow()
+  await expect(ph[0].api.tapReaction('r2', a, 100)).rejects.toThrow()
+  await ph[1].api.tapReaction('r1', b, 5000); await synced()
+  await expect(mc.api.payReaction()).rejects.toThrow('未完')
+  expect(mc.root().reaction!.times!.r1[b]).toBe(999)
+  await ph[2].api.tapReaction('r1', c, 200); await ph[3].api.tapReaction('r1', d, 300); await synced()
+  await mc.api.startReaction(2); await synced()
+  await ph[0].api.tapReaction('r2', a, 300); await ph[2].api.tapReaction('r2', c, 300); await ph[3].api.tapReaction('r2', d, 400); await synced()
+  const later = Date.now() + 9e4, bd = reactionBoard(mc.root(), later)
+  expect(bd.map((x) => [x.pid, x.avg, x.rank, x.played]).sort()).toEqual([[a, 250, 1, true], [b, 999, 4, false], [c, 250, 1, true], [d, 350, 3, true]].sort())
+  for (const x of [mc, ph[3]]) x.skew = 9e4
+  const rs = await Promise.allSettled([mc.api.payReaction(), ph[3].api.payReaction()]); for (const x of [mc, ph[3]]) x.skew = 0
+  await synced()
+  expect(rs.filter((r) => r.status === 'fulfilled').length).toBe(1)
+  expect([a, b, c, d].map(bal)).toEqual([150, 100, 150, 120]); expect(soloScores(mc.root())[a]).toBe(50)
+  await mc.api.startReaction(1, true); expect(mc.root().reaction!.times).toBeUndefined(); expect(mc.root().reaction!.paid).toBeUndefined()
+  expect(gameKind('i1', { name: '', type: 'individual', rounds: 5, ruleText: '', order: 1 })).toBe('reaction') // M1 舊資料
+})
+test('獎金賽：15 個 QR、先到先得、×2、炸彈、收手、時間到', async () => {
+  const pids = await join(4), [a, b, c, d] = pids
+  expect(() => mc.api.startHunt(60)).toThrow('未有 QR')
+  await mc.api.createQr(); await synced()
+  const by = (t: string, v = 0) => Object.entries(mc.root().qr!).filter(([, q]) => q.type === t && q.value === v).map(([k]) => k)
+  expect([by('coin', 10), by('coin', 20), by('coin', 50), by('double'), by('card'), by('bomb'), by('empty')].map((x) => x.length)).toEqual([4, 3, 2, 1, 1, 3, 1])
+  const [ten] = by('coin', 10), [fifty, fifty2] = by('coin', 50), [bomb, bomb2] = by('bomb')
+  await expect(ph[0].api.claimQr(a, ten)).rejects.toThrow('未開始')
+  await mc.api.startHunt(60); await synced()
+  await expect(ph[0].api.claimQr(a, 'nope')).rejects.toThrow('唔係')
+  const race = await Promise.allSettled(pids.map((p, i) => ph[i].api.claimQr(p, fifty))); await synced()
+  expect(race.filter((r) => r.status === 'fulfilled').length).toBe(1)
+  const w = race.findIndex((r) => r.status === 'fulfilled'), W = pids[w], [L, M] = [0, 1, 2, 3].filter((i) => i !== w)
+  await expect(ph[w].api.claimQr(W, fifty)).rejects.toThrow('scan 過')
+  expect((await ph[w].api.claimQr(W, by('double')[0])).pool).toBe(100)
+  await Promise.allSettled([ph[w].api.cashOut(W), mc.api.cashOut(W)]); await synced()
+  expect(bal(W)).toBe(200); expect(soloScores(mc.root())[W]).toBeUndefined()
+  await expect(ph[w].api.claimQr(W, ten)).rejects.toThrow('收手')
+  await ph[L].api.claimQr(pids[L], fifty2); expect((await ph[L].api.claimQr(pids[L], bomb)).pool).toBe(0); await synced()
+  await expect(ph[L].api.claimQr(pids[L], ten)).rejects.toThrow('出局'); await ph[L].api.cashOut(pids[L]); expect(bal(pids[L])).toBe(100)
+  expect(bombsLeft(mc.root())).toBe(2)
+  await Promise.all([ph[M].api.claimQr(pids[M], ten), ph[M].api.claimQr(pids[M], by('empty')[0])]); await synced()
+  mc.skew = -1000; await mc.api.endHunt(); mc.skew = 0; await synced()
+  expect(huntStatus(mc.root(), Date.now())).toBe('over')
+  await expect(ph[M].api.claimQr(pids[M], bomb2)).rejects.toThrow('完咗')
+  ph[M].skew = -5000; await expect(ph[M].api.claimQr(pids[M], bomb2)).rejects.toThrow(); ph[M].skew = 0 // 手機時間呃唔到 server
+  await mc.api.cashOut(pids[M]); expect(bal(pids[M])).toBe(110)
+  const qr = JSON.stringify(mc.root().qr); await mc.api.resetProgress(); expect(mc.root().hunt).toBeUndefined()
+  await mc.api.wipe(); expect(JSON.stringify(mc.root().qr)).toBe(qr) // 印咗嘅紙仲用得
+  await set(ref(mc.db, 'qr'), null)
+})
+test('重置進度保留玩家同禮物', async () => {
+  const pids = await join(3); const id = await play({ 0: 10, 1: 20, 2: 30 }, pids); await mc.api.settle(id)
+  await mc.api.resetProgress()
+  expect(pids.map(bal)).toEqual([100, 100, 100]); expect(mc.root().sealed).toBeUndefined()
+  expect(Object.values(mc.root().gifts!).every((g) => g.status === 'open' && !g.winnerPid)).toBe(true)
+  await mc.api.deletePlayer(pids[0]); expect(Object.keys(mc.root().gifts!).length).toBe(2)
+})
