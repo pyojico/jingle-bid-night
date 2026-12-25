@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode'
 import { BID_STEP } from '../lib/api'
-import { choiceText, phaseInfo } from '../lib/defaults'
-import { activeKind, choiceStatus, giftNoOf, phaseChoice, ranking, roman, shownBalance, sortedPlayers } from '../lib/logic'
+import { choiceText, DEFAULT_AWARDS, phaseInfo } from '../lib/defaults'
+import { activeKind, choiceStatus, gamesOf, giftNoOf, teamWins, phaseChoice, ranking, roman, shownBalance, sortedPlayers } from '../lib/logic'
 import { useNow, useStore, useWakeLock } from '../lib/store'
 import type { Opt, Player, Team } from '../lib/types'
 import { Avatar, Divider, secsLeft } from '../lib/ui'
@@ -30,11 +30,12 @@ export default function Screen() {
     <div className="marble h-dvh w-screen overflow-hidden cursor-default" style={{ padding: vw(3) }}>
       {p === 'lobby' ? <Lobby />
         : c ? <Choice n={c} now={now} />
+        : p === 'results' && state.award ? <AwardView id={state.award} now={now} />
         : p === 'results' || ((p === 'individual' || p === 'team') && state.view === 'rank') ? <Ranking now={now} />
         : kind === 'reaction' && root.reaction ? <ReactionScreen now={now} />
         : kind === 'quiz' && root.quiz && root.quiz.gameId === state.gameId ? <QuizScreen now={now} />
         : kind === 'hunt' && root.hunt ? <HuntScreen now={now} />
-        : p === 'individual' || p === 'team' ? <GameView />
+        : p === 'individual' || p === 'team' ? (state.gameId && root.results?.[state.gameId]?.ts ? <GameResultView id={state.gameId} /> : <GameView />)
         : p === 'sealed' ? (state.sealedRound ? <SealedRound key={state.sealedRound} now={now} /> : <Catalog now={now} />)
         : p === 'unwrap' ? <Unwrap />
         : <OpenAuction />}
@@ -65,15 +66,44 @@ function Lobby() {
 function GameView() {
   const { root, state } = useStore()
   const info = phaseInfo(state.phase), g = state.gameId ? root.games?.[state.gameId] : undefined
-  const list = Object.entries(root.games ?? {}).filter(([, x]) => x.type === g?.type).sort((a, b) => a[1].order - b[1].order)
+  const list = gamesOf(root, g?.type ?? null)
   if (!g) return <Center><En>{info.en}</En><T s={8} className="font-serif">{info.name}</T><Divider /></Center>
   return (
     <Center k={state.gameId! + state.rulesOpen}>
       <En>{info.en} · {roman(list.findIndex(([id]) => id === state.gameId) + 1)} / {roman(list.length)}</En>
       <T s={6} className="font-serif font-semibold">{g.name}</T>
+      {state.phase === 'team' && <Tally />}
       {g.rounds > 1 && <T s={1.8} className="text-ink2">第 {state.roundNo} / {g.rounds} 回合</T>}<Divider />
       <T s={2.1} className="whitespace-pre-line !leading-loose text-left">{g.ruleText}</T>
       {state.rulesOpen && state.phase === 'individual' && <div className="flex flex-wrap justify-center" style={{ gap: vw(2) }}>{sortedPlayers(root).map(([pid, p]) => { const ok = root.ready?.[pid]; return <div key={pid} className="flex flex-col items-center" style={{ gap: vw(0.5) }}><Av p={p} s={4.5} dim={!ok} /><T s={1.2} className={ok ? 'text-goldhi' : 'text-ink3'}>{p.name}</T></div> })}</div>}
+    </Center>
+  )
+}
+
+function Tally({ s = 3 }: { s?: number }) {
+  const w = teamWins(useStore().root)
+  return <div className="flex items-center" style={{ gap: vw(1.6) }}><T s={s} className="font-serif rounded-card px-[0.6em] bg-redbg text-redfg">紅 {w.red}</T><T s={s * 0.7} className="text-ink3">:</T><T s={s} className="font-serif rounded-card px-[0.6em] bg-whitebg text-whitefg">{w.white} 白</T></div>
+}
+function GameResultView({ id }: { id: string }) {
+  const { root } = useStore()
+  const g = root.games?.[id], x = root.results![id]
+  const rows = Object.entries(x.win ?? {}).sort((a, b) => a[1] - b[1])
+  return (
+    <Center k={`${id}${x.ts}`}><En>Result</En><T s={3.4} className="font-serif">{g?.name}</T><Divider />
+      {x.team ? <>{x.team === 'tie' ? <T s={8} className="a-pop font-serif">打和</T>
+        : <div className={`a-pop rounded-card ${x.team === 'red' ? 'bg-redbg text-redfg' : 'bg-whitebg text-whitefg'}`} style={{ padding: `${vw(2)} ${vw(6)}` }}><T s={8} className="font-serif font-semibold">{x.team === 'red' ? '紅' : '白'}隊贏</T><T s={2.4} className="font-serif">每人 +40</T></div>}<Tally s={4} /></>
+        : <div className="flex flex-wrap justify-center" style={{ gap: vw(3) }}>{rows.map(([pid, k]) => <div key={pid} className={`a-pop card flex flex-col items-center ${k === 1 ? 'btn-on' : ''}`} style={{ padding: `${vw(2)} ${vw(3)}`, gap: vw(1) }}><T s={3.4} className="font-serif text-goldhi">{roman(k)}</T><Av p={root.players?.[pid]} s={k === 1 ? 8 : 6} /><T s={2.4} className="font-serif">{root.players?.[pid]?.name}</T><T s={2.2} className="font-serif text-goldhi">+{[50, 30, 20][k - 1] * (x.mult ?? 1)}</T></div>)}
+          {!rows.length && <T s={2.4} className="text-ink2">睇手機</T>}</div>}
+    </Center>
+  )
+}
+function AwardView({ id, now }: { id: string; now: number }) {
+  const { root } = useStore()
+  const x = root.awards?.[id], open = !!x?.openAt && now >= x.openAt, hidden = DEFAULT_AWARDS.find((a) => a.id === id)?.hidden
+  return (
+    <Center k={id}><En>{hidden ? 'Hidden Bonus' : 'Award'}</En><T s={6.5} className="font-serif font-semibold">{x?.name}</T><Divider />
+      {open ? <><div className="flex flex-wrap justify-center" style={{ gap: vw(3) }}>{Object.keys(x!.ids ?? {}).map((pid) => <div key={pid} className="a-pop flex flex-col items-center" style={{ gap: vw(1) }}><Av p={root.players?.[pid]} s={9} /><T s={4} className="font-serif">{root.players?.[pid]?.name}</T></div>)}</div><T s={3.4} className="font-serif text-goldhi">+30</T></>
+        : <T s={6} className={x?.openAt ? 'a-shuffle text-goldhi' : 'text-ink3'}>(◎_◎;)</T>}
     </Center>
   )
 }

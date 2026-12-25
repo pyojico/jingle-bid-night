@@ -33,11 +33,12 @@ export function Auction() {
   )
 }
 
-export function Choices() {
+/** fixed：喺「而家」頁跟住環節，唔俾揀第二條。 */
+export function Choices({ fixed }: { fixed?: number }) {
   const { root, state, config } = useStore()
   const { run, busy, ask } = useAdmin()
   const now = useNow()
-  const [tab, setTab] = useState<number>(phaseChoice(state.phase) ?? 1)
+  const [pickTab, setTab] = useState<number>(phaseChoice(state.phase) ?? 1), tab = fixed ?? pickTab
   const [sec, setSec] = useState(30), [mark, setMark] = useState<Record<string, 'top' | 'bottom'>>({})
   const c = root.choices?.[`c${tab}`], s = choiceStatus(c, now), text = choiceText(tab, config.choice2Threshold)
   const pids = sortedPlayers(root).map(([p]) => p), missing = pids.filter((p) => !c?.picks?.[p])
@@ -53,7 +54,7 @@ export function Choices() {
   }
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">{[1, 2, 3].map((n) => <button key={n} className={`btn ${tab === n ? 'btn-on' : ''}`} onClick={() => setTab(n)}>#{n} {choiceText(n, 0).A.title}/{choiceText(n, 0).B.title}</button>)}</div>
+      {!fixed && <div className="grid grid-cols-3 gap-2">{[1, 2, 3].map((n) => <button key={n} className={`btn ${tab === n ? 'btn-on' : ''}`} onClick={() => setTab(n)}>#{n} {choiceText(n, 0).A.title}/{choiceText(n, 0).B.title}</button>)}</div>}
       {wrong && <p className="text-sm text-redfg bg-redbg rounded-card px-3 py-2">而家唔係呢個環節，玩家手機見唔到。喺上面轉環節先。</p>}
       <Card title={`${text.title} ${{ idle: '未開始', open: '揀緊', closed: '已截止', revealed: '已揭曉' }[s]}`}>
         {s !== 'revealed' && <>

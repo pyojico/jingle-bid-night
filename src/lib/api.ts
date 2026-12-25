@@ -4,7 +4,7 @@
  */
 import { get, increment, push, ref, remove, runTransaction, set, update, type Database } from 'firebase/database'
 import { AVATARS, DEFAULT_CONFIG, DEFAULT_GAMES, DEFAULT_STATE, PHASES } from './defaults'
-import { cleanName, eligible, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift } from './logic'
+import { cleanName, eligible, gamesOf, giftOf, judge, makeItem, makeQr, MISS, nameKey, quizBoard, quizPhase, reactionBoard, reactionDone, settleChoice, sealedPlan, sortedQuestions, wonGift } from './logic'
 import type { Config, Game, Gift, Hunt, Ledger, Opt, Phase, Player, QrItem, Question, Root, State, Team, Where } from './types'
 
 export interface Entry { id?: string; pid: string; delta: number; reason: string; ts?: number; kind?: 'coin' | 'win'; refId?: string; undoOf?: string }
@@ -47,6 +47,18 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
     }
     for (const pid in sum) if (sum[pid]) u[`players/${pid}/balance`] = increment(sum[pid])
     return { u, clamped }
+  }
+  const autoResult = () => { const id = st().gameId; return id && !getRoot().results?.[id]?.ts ? { [`results/${id}`]: { attempt: getRoot().results?.[id]?.attempt ?? 0, ts: now(), auto: true } } : {} }
+  /** 退返一批交易；已經喺錢包撤回過嘅就跳過。 */
+  function refund(ids: Record<string, string> | undefined, u: Record<string, unknown>) {
+    const r = getRoot(), back: Entry[] = []
+    for (const [pid, id] of Object.entries(ids ?? {})) {
+      const e = r.ledger?.[id]
+      if (!e || e.undone || !r.players?.[pid]) continue
+      back.push({ id: `${id}_undo`, pid, delta: -e.amount, reason: `撤回：${e.reason}`, undoOf: id })
+      u[`ledger/${id}/undone`] = true
+    }
+    return write(money(back, u).u)
   }
   const startEntry = (pid: string, amount: number): [string, Omit<Ledger, never>] =>
     [`start_${pid}_${nonce()}`, { pid, amount, reason: '開局', ts: now(), nonce: nonce(), kind: 'coin' }]
@@ -122,7 +134,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       const midRound = !!rd && ['shown', 'bidding', 'tie'].includes(rd.status) // 誤撳走再返嚟，今輪要仲喺度
       const gameId = games.some(([id]) => id === cur) ? cur : games[0]?.[0] ?? null
       return write({
-        'state/phase': phase, 'state/gameId': gameId, 'state/rulesOpen': false, 'state/view': 'game', ready: null,
+        'state/phase': phase, 'state/gameId': gameId, 'state/rulesOpen': false, 'state/view': 'game', 'state/award': null, ready: null,
         ...(gameId !== cur ? { 'state/roundNo': 1 } : {}),
         ...(phase === 'swap' || phase === 'chaos_auction' ? { 'state/auction': null } : {}),
         ...(phase === 'sealed' && !midRound ? { 'state/sealedRound': null } : {}),
@@ -160,7 +172,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       const game = r.games?.[st().gameId ?? '']?.name ?? '神經反應力'
       const win = reactionBoard(r, now()).filter((b) => b.played && b.rank <= 3)
       if (!win.length) throw new UserError('冇人有成績')
-      await write(money(win.map((b) => ({ id: `react_${x.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'reaction/paid': true }).u)
+      await write(money(win.map((b) => ({ id: `react_${x.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'reaction/paid': true, ...autoResult() }).u)
     },
 
     // ── 問答 / 估歌王 ──
@@ -215,7 +227,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       const win = quizBoard(r, now()).filter((b) => b.score > 0 && b.rank <= 3)
       if (!win.length) throw new UserError('冇人有分')
       const game = r.games?.[st().gameId ?? '']?.name ?? '問答'
-      await write(money(win.map((b) => ({ id: `quiz_${q.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'quiz/paid': true }).u)
+      await write(money(win.map((b) => ({ id: `quiz_${q.run}_${b.pid}`, pid: b.pid, delta: [50, 30, 20][b.rank - 1], reason: `${game} · 第 ${['I', 'II', 'III'][b.rank - 1]} 名` })), { 'quiz/paid': true, ...autoResult() }).u)
     },
     closeQuiz: () => remove(at('quiz')),
 
@@ -257,6 +269,52 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
       const u = { [`hunt/pool/${pid}/status`]: 'out', [`hunt/pool/${pid}/at`]: now() }
       if (!me.amount) return write(u)
       return write(money([{ id: `hunt_${h.run}_${pid}`, pid, delta: me.amount, reason: '獎金賽', refId: `hunt:${h.run}` }], u).u)
+    },
+
+    // ── 每局結果 ──
+    stepGame(d: 1 | -1) {
+      const l = gamesOf(getRoot(), st().phase as Game['type']), next = l[l.findIndex(([id]) => id === st().gameId) + d]
+      return next ? api.setGame(next[0]) : Promise.resolve()
+    },
+    /** 個人賽：{ pid: 名次 } 派 +50／+30／+20 × mult；團隊賽：贏隊每人 +40，打和冇幣。 */
+    async settleGame(win: Record<string, number> | Team | 'tie', mult = 1) {
+      const r = getRoot(), id = st().gameId, g = id ? r.games?.[id] : undefined
+      if (!id || !g) throw new UserError('揀個 game 先')
+      if (r.results?.[id]?.ts) throw new UserError('呢局已經派咗')
+      const attempt = r.results?.[id]?.attempt ?? 0, lid = (pid: string) => `game_${id}_${attempt}_${pid}`
+      const team = typeof win === 'string' ? win : null
+      const list: Entry[] = team
+        ? Object.entries(r.players ?? {}).filter(([, p]) => p.team === team).map(([pid]) => ({ pid, delta: 40, reason: `${g.name} · ${team === 'red' ? '紅' : '白'}隊贏` }))
+        : Object.entries(win as Record<string, number>).map(([pid, k]) => ({ pid, delta: [50, 30, 20][k - 1] * mult, reason: `${g.name} · 第 ${['I', 'II', 'III'][k - 1]} 名${mult > 1 ? ` ×${mult}` : ''}` }))
+      if (team !== 'tie' && !list.length) throw new UserError(team ? '呢隊冇人，去「玩家」分隊先' : '揀得獎人先')
+      await write(money(list.map((e) => ({ ...e, id: lid(e.pid) })), {
+        [`results/${id}`]: { attempt, ts: now(), mult, ...(team ? { team } : { win }), ids: Object.fromEntries(list.map((e) => [e.pid, lid(e.pid)])) },
+        'state/rulesOpen': false, 'state/view': 'game',
+      }).u)
+    },
+    async undoGame(id: string) {
+      const x = getRoot().results?.[id]
+      if (!x?.ts) return
+      if (x.auto) throw new UserError('網站 game 派嘅幣，要喺錢包逐條撤回')
+      await refund(x.ids, { [`results/${id}`]: { attempt: x.attempt + 1 } })
+    },
+
+    // ── 獎項 / 隱藏獎金 ──
+    /** 推個獎名上大螢幕，未講得主。null = 返排名。 */
+    showAward: (id: string | null, name = '') => write({ 'state/award': id, ...(id && !getRoot().awards?.[id]?.openAt ? { [`awards/${id}/name`]: name, [`awards/${id}/attempt`]: getRoot().awards?.[id]?.attempt ?? 0 } : {}) }),
+    nameAward: (id: string, name: string) => write({ [`awards/${id}/name`]: name.trim(), [`awards/${id}/attempt`]: getRoot().awards?.[id]?.attempt ?? 0 }),
+    async giveAward(id: string, name: string, pids: string[]) {
+      const x = getRoot().awards?.[id], attempt = x?.attempt ?? 0, openAt = now() + 2500
+      if (x?.openAt) throw new UserError('呢個獎已經派咗')
+      if (!pids.length) throw new UserError('揀得獎人先')
+      const lid = (pid: string) => `award_${id}_${attempt}_${pid}`
+      await write(money(pids.map((pid) => ({ id: lid(pid), pid, delta: 30, reason: name, ts: openAt })), {
+        [`awards/${id}`]: { attempt, name, openAt, ids: Object.fromEntries(pids.map((p) => [p, lid(p)])) }, 'state/award': id,
+      }).u)
+    },
+    async undoAward(id: string) {
+      const x = getRoot().awards?.[id]
+      if (x?.openAt) await refund(x.ids, { [`awards/${id}`]: { attempt: x.attempt + 1, name: x.name }, 'state/award': null })
     },
 
     // ── 錢包 ──
@@ -464,7 +522,7 @@ export function createApi(db: Database, getRoot: () => Root, now: () => number, 
     /** 綵排完用：保留玩家、隊伍、裝置同禮物登記，其他由頭嚟過。 */
     resetProgress() {
       const r = getRoot(), c = cfg(), ledger: Record<string, unknown> = {}
-      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null }
+      const u: Record<string, unknown> = { state: DEFAULT_STATE, choices: null, sealed: null, swapLots: null, ready: null, reaction: null, hunt: null, quiz: null, results: null, awards: null }
       for (const pid in r.players ?? {}) { u[`players/${pid}/balance`] = c.startCoins; const [i, e] = startEntry(pid, c.startCoins); ledger[i] = e }
       for (const k in r.gifts ?? {}) {
         u[`gifts/${k}/status`] = 'open'

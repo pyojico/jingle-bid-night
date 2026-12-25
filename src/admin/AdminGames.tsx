@@ -1,35 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import QRCode from 'qrcode'
-import { activeKind, bombsLeft, gameKind, huntStatus, MISS, qrLabel, reactionBoard, reactionDone, roman } from '../lib/logic'
+import { bombsLeft, huntStatus, MISS, qrLabel, reactionBoard, reactionDone, roman } from '../lib/logic'
 import { api, useNow, useStore } from '../lib/store'
-import type { GameKind } from '../lib/types'
 import { secsLeft } from '../lib/ui'
 import { Card, useAdmin } from './Admin'
-import { QuestionBank, QuizPanel } from './AdminQuiz'
 
-export function Games() {
-  const { root, state } = useStore()
-  const { run, busy } = useAdmin()
-  const kind = activeKind(root)
-  const jump = (k: GameKind, label: string) => {
-    const id = Object.entries(root.games ?? {}).filter(([i, g]) => g.type === 'individual' && gameKind(i, g) === k).sort((a, b) => a[1].order - b[1].order)[0]?.[0]
-    if (kind === k) return null
-    return <div className="text-sm bg-redbg text-redfg rounded-card px-3 py-2 space-y-2"><p>{state.phase !== 'individual' ? '而家唔係個人賽環節，要喺上面轉環節先。' : `而家唔係「${label}」。`}</p>
-      {state.phase === 'individual' && id && <button className="btn border-redfg text-redfg w-full" disabled={busy} onClick={() => run(() => api.setGame(id))}>轉去{label}</button>}</div>
-  }
-  const [tab, setTab] = useState<GameKind>(kind === 'none' ? 'reaction' : kind)
-  useEffect(() => { if (kind !== 'none') setTab(kind) }, [kind])
-  const T: [GameKind, string][] = [['reaction', '反應力'], ['quiz', '估歌 / 問答'], ['hunt', '獎金賽']]
-  return <>
-    <div className="grid grid-cols-3 gap-2">{T.map(([k, t]) => <button key={k} aria-pressed={tab === k} className={`btn px-1 ${tab === k ? 'btn-on' : ''}`} onClick={() => setTab(k)}>{t}{kind === k ? ' ✦' : ''}</button>)}</div>
-    {tab === 'reaction' && <ReactionPanel note={jump('reaction', '神經反應力')} on={kind === 'reaction'} />}
-    {tab === 'quiz' && <><QuizPanel note={jump('quiz', '估歌王')} on={kind === 'quiz'} /><QuestionBank /></>}
-    {tab === 'hunt' && <HuntPanel note={jump('hunt', '獎金賽')} on={kind === 'hunt'} />}
-  </>
-}
-
-function ReactionPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
+export function ReactionPanel({ on }: { on: boolean }) {
   const { root, state } = useStore()
   const { run, busy, ask } = useAdmin()
   const now = useNow()
@@ -38,7 +15,6 @@ function ReactionPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
   const n = x ? Object.keys(x.times?.[x.key] ?? {}).length : 0
   return (
     <Card title="神經反應力" right={x && <span className="text-sm text-ink2">第 {x.round} / {total} 回合</span>}>
-      {note}
       {!x && <button className="btn-gold w-full" disabled={!on || busy} onClick={() => run(() => api.startReaction(1, true))}>開始第 1 回合</button>}
       {x && !done && <p className="text-center font-serif text-xl">已撳 {n} / {Object.keys(root.players ?? {}).length}</p>}
       {x && done && !end && <button className="btn-gold w-full" disabled={!on || busy} onClick={() => run(() => api.startReaction(x.round + 1))}>開始第 {x.round + 1} 回合</button>}
@@ -52,7 +28,8 @@ function ReactionPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
   )
 }
 
-function HuntPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
+/** part：而家頁玩（play），更多頁印 QR（qr）。 */
+export function HuntPanel({ on = false, part }: { on?: boolean; part: 'play' | 'qr' }) {
   const { root } = useStore()
   const { run, busy, ask } = useAdmin()
   const now = useNow()
@@ -61,22 +38,22 @@ function HuntPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
   const local = /^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)
   return (
     <>
-      <Card title="獎金賽" right={s === 'live' ? <span className="font-serif text-2xl text-goldhi tabular-nums">{secsLeft(h!.endsAt, now)}</span> : undefined}>
-        {note}
+      {part === 'play' && <Card title="獎金賽" right={s === 'live' ? <span className="font-serif text-2xl text-goldhi tabular-nums">{secsLeft(h!.endsAt, now)}</span> : undefined}>
+        {!qr.length && <p className="text-sm bg-redbg text-redfg rounded-card px-3 py-2">未有 QR。去「更多 → 獎金賽 QR」生成同列印。</p>}
         {s === 'live' ? <><p className="text-sm">已搵到 {Object.keys(h!.claims ?? {}).length} / {qr.length} · 剩 {bombsLeft(root)} 個炸彈</p>
           <button className="btn w-full" disabled={busy} onClick={() => ask('提早完結？未收手嘅獎金會自動入錢包。', () => api.endHunt())}>提早完結</button></>
           : <div className="flex gap-2 items-center"><label className="text-sm text-ink2 flex items-center gap-2 shrink-0">分鐘<input className="field !w-20" type="number" min={1} value={min} onChange={(e) => setMin(Math.max(1, +e.target.value || 1))} /></label>
             <button className="btn-gold flex-1" disabled={!on || busy || !qr.length} onClick={() => (h ? ask('再玩一局？所有 QR 可以重新領。上一局已入錢包嘅幣唔會退。', () => api.startHunt(min * 60)) : run(() => api.startHunt(min * 60)))}>{h ? '再玩一局' : '開始'}</button></div>}
         {h?.pool && <ul className="divide-y divide-line text-sm">{Object.entries(h.pool).sort((a, b) => b[1].amount - a[1].amount).map(([p, x]) => <li key={p} className="flex justify-between py-1.5"><span>{nm(p)}</span><span className="text-ink2">{{ in: s === 'over' ? '入錢包中' : '搵緊', bust: '炸彈出局', out: '已入錢包' }[x.status]}</span><span className="font-serif text-goldhi">◈ {x.amount}</span></li>)}</ul>}
-      </Card>
-      <Card title={`QR ${qr.length ? `${qr.length} 張` : '未生成'}`}>
+      </Card>}
+      {part === 'qr' && <Card title={`QR ${qr.length ? `${qr.length} 張` : '未生成'}`}>
         {local && <p className="text-sm bg-redbg text-redfg rounded-card px-3 py-2">而家係本機網址，印出嚟派對用唔到。要喺正式網站個 admin 印。</p>}
         {qr.length > 0 && <button className="btn-gold w-full" onClick={() => setPrint(true)}>列印 QR（A4 一張）</button>}
         <button className="btn w-full" disabled={busy || s === 'live'} onClick={() => (qr.length ? ask('重新生成？之前印咗嘅 QR 會全部作廢，要再印過。', () => api.createQr(), '生成咗，記得再印') : run(() => api.createQr(), '生成咗'))}>{qr.length ? '重新生成' : '生成 15 個 QR'}</button>
         {qr.length > 0 && <><button className="btn w-full text-sm" onClick={() => setPeek(!peek)}>{peek ? '收埋' : '睇'}對照表（有劇透）</button>
           {peek && <ul className="divide-y divide-line text-sm">{qr.map(([t, q]) => { const c = h?.claims?.[t]; return <li key={t} className="flex justify-between py-1.5"><span className="text-ink2">#{q.no}</span><span>{qrLabel(q)}</span><span className="text-ink3">{c ? nm(c.pid) : '—'}</span></li> })}</ul>}</>}
         <p className="text-xs text-ink3">QR 上面只印號碼，唔會寫入面係咩。「重置進度」同「清空資料」都唔會令 QR 作廢。</p>
-      </Card>
+      </Card>}
       {print && <PrintSheet items={qr.map(([t, q]) => ({ t, no: q.no }))} onClose={() => setPrint(false)} />}
     </>
   )

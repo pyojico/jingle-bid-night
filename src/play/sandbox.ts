@@ -124,3 +124,19 @@ export function anyQr() {
     return claim(pid, r.qr?.[tok] ? tok : mix(free)[0] ?? tok)
   }
 }
+
+/** 全流程彩排：人齊、分好隊、登記好禮物，由大廳開始。搵唔到歌就淨係用知識題，唔阻住行流程。 */
+export async function startFull(live: () => boolean) {
+  const deck = await songs('canto').catch(() => [])
+  if (!live()) return
+  const r = freshRoot()
+  Object.values(r.players!).forEach((p, i) => { p.team = i % 2 ? 'white' : 'red' })
+  // 彩排由正式開局幣開始，先睇到真實嘅幣值走勢
+  for (const pid in r.players) { r.players[pid].balance = 100; r.ledger![`start_${pid}`].amount = 100 }
+  r.presence = Object.fromEntries(Object.keys(r.players!).map((p) => [p, { x: true as const }]))
+  resetSandbox(r)
+  await api.addQuestions([...deck.filter((q) => q.wrong.length === 3), ...mix(SAMPLE_QUESTIONS).slice(0, 5)])
+  await api.createQr()
+}
+export const botReady = () => timers((later) => { for (const b of bots()) later(serverNow() + between(400, 2500), () => api.setReady(b)) })
+export const botSound = () => { bots().forEach((b) => { void api.soundOk(b) }) }

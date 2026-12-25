@@ -57,6 +57,16 @@
           }
         }
       }
+    },
+    "results": {
+      "$g": {
+        ".validate": "!newData.child('ts').exists() || !data.child('ts').exists() || data.child('ts').val() === newData.child('ts').val()"
+      }
+    },
+    "awards": {
+      "$a": {
+        ".validate": "!newData.child('openAt').exists() || !data.child('openAt').exists() || data.child('openAt').val() === newData.child('openAt').val()"
+      }
     }
   }
 }

@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PHASES, phaseInfo } from '../lib/defaults'
-import { activeKind, choiceStatus } from '../lib/logic'
-import { api, serverNow, useNow, useStore, useWakeLock } from '../lib/store'
+import { choiceStatus, gameDone, gamesOf } from '../lib/logic'
+import { api, sandbox, serverNow, useNow, useStore, useWakeLock } from '../lib/store'
 import { Msg, Sheet, useRun } from '../lib/ui'
 import { Auction, Choices, Sealed, Unwrap } from './AdminBids'
 import { Flow, Players, Settings, Wallet } from './AdminCore'
-import { Games } from './AdminGames'
+import { HuntPanel } from './AdminGames'
+import { QuestionBank } from './AdminQuiz'
 import McGate from './McGate'
+import { Now } from './Now'
 import { useAutoCash } from '../player/Games'
 
 interface Ctx { run: (f: () => unknown, ok?: string) => Promise<boolean>; busy: boolean; ask: (text: string, f: () => unknown, ok?: string) => void; say: (t: string, bad?: boolean) => void }
@@ -16,16 +18,22 @@ export const Card = ({ title, children, right }: { title?: string; children: Rea
   <section className="card p-4 space-y-3">{title && <div className="flex items-center justify-between gap-2"><h2 className="font-serif text-lg text-goldhi">{title}</h2>{right}</div>}{children}</section>
 )
 
-const TABS = [['flow', '流程'], ['game', '遊戲'], ['wallet', '錢包'], ['auction', '明拍'], ['choice', '2 選 1'], ['sealed', '暗拍'], ['unwrap', '拆禮物'], ['players', '玩家'], ['settings', '設定']] as const
+const TABS = [['now', '而家'], ['wallet', '錢包'], ['players', '玩家'], ['more', '更多']] as const
 type Tab = (typeof TABS)[number][0]
+type More = 'flow' | 'bank' | 'qr' | 'auction' | 'choice' | 'sealed' | 'unwrap' | 'settings'
+const MORE: { title: string; items: [More, string, string][] }[] = [
+  { title: '派對前準備', items: [['bank', '題庫', '搜歌、加知識題'], ['qr', '獎金賽 QR', '生成、列印、對照表'], ['flow', '環節同 game', '跳環節、改名、改規則'], ['settings', '設定同備份', '玩家數、重置、匯出']] },
+  { title: '翻查同補救', items: [['choice', '2 選 1', '睇結果、撤回揭曉'], ['auction', '明拍', '成交列表、取消成交'], ['sealed', '暗拍', '成交列表、手動派'], ['unwrap', '拆禮物', '邊份未揭']] },
+]
+
 export default function Admin() {
   return <McGate><Panel /></McGate>
 }
 
-function Panel() {
+export function Panel() {
   const { root, state } = useStore()
   const { run, busy, msg, setMsg } = useRun()
-  const [tab, setTab] = useState<Tab>('flow')
+  const [tab, setTab] = useState<Tab>('now'), [more, setMore] = useState<More | null>(null)
   const [ask, setAsk] = useState<{ text: string; f: () => unknown; ok?: string } | null>(null)
   useWakeLock()
   const inited = !!root.config
@@ -36,24 +44,24 @@ function Panel() {
   const cid = ({ choice1_reveal: 1, choice2: 2, choice3: 3 } as Record<string, number>)[state.phase]
   const rd = state.sealedRound ? root.sealed?.[state.sealedRound] : undefined
   const pending = cid && choiceStatus(root.choices?.[`c${cid}`], now) !== 'revealed' ? `2 選 1 #${cid} 未揭曉` : rd && (rd.status === 'bidding' || rd.status === 'tie') ? '暗拍今輪未完' : ''
+  const left = state.phase === 'individual' || state.phase === 'team' ? gamesOf(root, state.phase).filter(([id]) => !gameDone(root, id, now)).length : 0
+  const unsold = state.phase === 'sealed' ? Object.values(root.gifts ?? {}).filter((g) => g.status !== 'sold').length : 0
+  const warn = pending || (left ? `仲有 ${left} 個 game 未有結果` : unsold ? `仲有 ${unsold} 份禮物未拍出` : '')
   const step = (d: 1 | -1) => {
-    const go = () => api.stepPhase(d)
-    if (pending && d > 0) setAsk({ text: `${pending}，照去下一步？`, f: go }); else run(go)
+    const go = async () => { await api.stepPhase(d); setTab('now'); scrollTo(0, 0) }, to = PHASES[i + d]?.name
+    if (d < 0) setAsk({ text: `返去「${to}」？`, f: go }); else if (warn) setAsk({ text: `${warn}，照去「${to}」？`, f: go }); else run(go)
   }
-  const jump: Partial<Record<string, Tab>> = { choice1: 'choice', choice1_reveal: 'choice', choice2: 'choice', choice3: 'choice', swap: 'auction', chaos_auction: 'auction', sealed: 'sealed', unwrap: 'unwrap' }
-  const hint = activeKind(root) !== 'none' ? 'game' : jump[state.phase]
   return (
     <C.Provider value={{ run, busy, ask: (text, f, ok) => setAsk({ text, f, ok }), say: (text, bad = false) => setMsg({ text, bad }) }}>
       <AutoSettle />
       <header className="sticky top-0 z-30 bg-bg border-b border-line">
         <div className="mx-auto max-w-4xl px-3 pt-3 flex items-center gap-2">
-          <button className="btn shrink-0" disabled={i <= 0 || busy} onClick={() => step(-1)}>上一步</button>
+          <button className="btn shrink-0" disabled={i <= 0 || busy} onClick={() => step(-1)}>‹ 上環節</button>
           <div className="flex-1 min-w-0 text-center"><p className="font-serif text-lg truncate">{i + 1}. {phaseInfo(state.phase).name}</p><p className="text-xs text-ink2 truncate">{(state.phase === 'individual' || state.phase === 'team') && game ? game.name : phaseInfo(state.phase).sub}</p></div>
-          <button className="btn btn-on shrink-0" disabled={i >= PHASES.length - 1 || busy} onClick={() => step(1)}>下一步</button>
+          <button className="btn btn-on shrink-0" disabled={i >= PHASES.length - 1 || busy} onClick={() => step(1)}>下環節 ›</button>
         </div>
-        <nav className="mx-auto max-w-4xl grid grid-cols-5 sm:grid-cols-10 px-2 py-2">
-          {TABS.map(([id, name]) => <button key={id} aria-current={tab === id} onClick={() => setTab(id)} className={`min-h-[40px] text-sm border-b-2 ${tab === id ? 'border-gold text-goldhi' : 'border-transparent text-ink2'}`}>{name}{hint === id && tab !== id ? ' ✦' : ''}</button>)}
-          <a href="/test" target="_blank" rel="noreferrer" className="min-h-[40px] text-sm flex items-center justify-center text-ink2">試玩 ↗</a>
+        <nav className="mx-auto max-w-4xl grid grid-cols-4 px-2 pt-2">
+          {TABS.map(([id, name]) => <button key={id} aria-current={tab === id} onClick={() => { setTab(id); setMore(null) }} className={`min-h-[44px] border-b-2 ${tab === id ? 'border-gold text-goldhi' : 'border-transparent text-ink2'}`}>{name}</button>)}
         </nav>
       </header>
       {reqs.map(([pid]) => (
@@ -63,7 +71,10 @@ function Panel() {
           <button className="btn text-redfg" disabled={busy} onClick={() => run(() => api.cancelRequest(pid))}>拒絕</button>
         </div>))}
       <main className="mx-auto max-w-4xl p-3 pb-24 space-y-3">
-        {{ flow: <Flow />, game: <Games />, wallet: <Wallet />, auction: <Auction />, choice: <Choices />, sealed: <Sealed />, unwrap: <Unwrap />, players: <Players />, settings: <Settings /> }[tab]}
+        {tab === 'now' ? <Now toPlayers={() => setTab('players')} /> : tab === 'wallet' ? <Wallet /> : tab === 'players' ? <Players />
+          : more ? <><button className="btn" onClick={() => setMore(null)}>‹ 更多</button>{{ flow: <Flow />, bank: <QuestionBank />, qr: <HuntPanel part="qr" />, auction: <Auction />, choice: <Choices />, sealed: <Sealed />, unwrap: <Unwrap />, settings: <Settings /> }[more]}</>
+          : <>{MORE.map((m) => <Card key={m.title} title={m.title}><ul className="divide-y divide-line">{m.items.map(([id, name, sub]) => <li key={id}><button className="w-full min-h-[56px] py-2 flex items-center justify-between gap-3 text-left" onClick={() => { setMore(id); scrollTo(0, 0) }}><span><span className="block">{name}</span><span className="block text-xs text-ink2">{sub}</span></span><span className="text-ink3">›</span></button></li>)}</ul></Card>)}
+            {!sandbox && <a href="/test" target="_blank" rel="noreferrer" className="btn w-full flex items-center justify-center">試玩同全流程彩排 ↗</a>}</>}
       </main>
       {ask && <Sheet onClose={() => setAsk(null)}><div className="space-y-5 text-center"><p className="font-serif text-xl whitespace-pre-line">{ask.text}</p>
         <button className="btn-gold w-full" onClick={() => { const a = ask; setAsk(null); run(a.f, a.ok) }}>確認</button><button className="btn w-full" onClick={() => setAsk(null)}>取消</button></div></Sheet>}
@@ -73,7 +84,7 @@ function Panel() {
 }
 
 /** 暗拍倒數完自動判定。喺邊個分頁都會行；重複觸發由 database rules 擋。 */
-function AutoSettle() {
+export function AutoSettle() {
   const { root, state, connected } = useStore()
   const id = state.sealedRound, rd = id ? root.sealed?.[id] : undefined
   const last = useRef(0)

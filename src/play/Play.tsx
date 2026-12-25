@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import McGate from '../admin/McGate'
-import { choiceStatus, huntStatus, qrLabel, quizPhase, reactionDone } from '../lib/logic'
-import { api, sandbox, serverNow, useNow, useStore, useWakeLock } from '../lib/store'
+import { choiceStatus, huntStatus, quizPhase, reactionDone } from '../lib/logic'
+import { api, sandbox, useNow, useStore, useWakeLock } from '../lib/store'
 import { Divider, Msg, useRun } from '../lib/ui'
 import { useAutoCash } from '../player/Games'
 import { Room } from '../player/PlayerApp'
-import { anyQr, botAnswer, botBid, botHunt, botPick, botReact, ME, mix, openGift, reveal, start, type PlayId } from './sandbox'
+import { Cards } from './Cards'
+import Full from './Full'
+import { anyQr, botAnswer, botBid, botHunt, botPick, botReact, ME, mix, openGift, reveal, start, startFull, type PlayId } from './sandbox'
 
 const Screen = lazy(() => import('../screen/Screen'))
 const LIST: { title: string; items: [PlayId, string, string][] }[] = [
@@ -27,22 +29,26 @@ export default function Play() {
   return sandbox ? <McGate><Lab /></McGate> : null
 }
 function Lab() {
-  const [game, setGame] = useState<{ id: PlayId; n: number } | null>(null)
-  const [wait, setWait] = useState<PlayId | null>(null)
+  const [game, setGame] = useState<{ id: PlayId | 'full'; n: number } | null>(null)
+  const [wait, setWait] = useState<PlayId | 'full' | null>(null)
   const { run, msg } = useRun()
   const token = useRef(0)
   useWakeLock()
   useEffect(anyQr, [])
-  const go = (id: PlayId) => {
+  const go = (id: PlayId | 'full') => {
     const t = ++token.current
     setWait(id)
-    run(() => start(id, () => token.current === t).then(() => { if (token.current === t) { setGame({ id, n: t }); scrollTo(0, 0) } })).finally(() => setWait(null))
+    run(() => (id === 'full' ? startFull(() => token.current === t) : start(id, () => token.current === t)).then(() => { if (token.current === t) { setGame({ id, n: t }); scrollTo(0, 0) } })).finally(() => setWait(null))
   }
-  if (game) return <><Table key={game.n} id={game.id} again={() => go(game.id)} back={() => { token.current++; setGame(null) }} waiting={!!wait} /><Msg msg={msg} /></>
+  const back = () => { token.current++; setGame(null) }
+  if (game?.id === 'full') return <><Full key={game.n} back={back} again={() => go('full')} /><Msg msg={msg} /></>
+  if (game) return <><Table key={game.n} id={game.id} again={() => go(game.id)} back={back} waiting={!!wait} /><Msg msg={msg} /></>
   return (
     <main className="mx-auto max-w-md p-5 pb-12 space-y-7">
       <header className="text-center space-y-3 pt-4"><p className="en text-xs text-gold">Test Room</p><h1 className="font-serif text-3xl">試玩</h1><Divider />
         <p className="text-sm text-ink2">你同 9 個電腦對手玩。唔會影響派對資料。</p></header>
+      <button disabled={!!wait} onClick={() => go('full')} className="btn-on card w-full px-5 py-5 text-left flex items-center gap-4 disabled:opacity-60">
+        <span className="flex-1 min-w-0"><span className="block font-serif text-2xl">全流程彩排</span><span className="block text-sm text-ink2 mt-1">由你做 MC，由大廳行到拆禮物；隨時轉睇手機同大螢幕</span></span><span className="text-goldhi shrink-0">{wait === 'full' ? '載入緊…' : '開始'}</span></button>
       {LIST.map((g) => (
         <section key={g.title} className="space-y-3"><h2 className="font-serif text-lg text-goldhi">{g.title}</h2>
           {g.items.map(([id, name, sub]) => (
@@ -120,19 +126,5 @@ function Table({ id, again, back, waiting }: { id: PlayId; again: () => void; ba
       <span className="sr-only">{nameOf(id)}</span>
       <Msg msg={msg} />
     </>
-  )
-}
-/** 代替實體 QR：15 張蓋住嘅卡，撳一張 = 掃一張。 */
-function Cards({ go }: { go: (tok: string) => void }) {
-  const { root } = useStore()
-  const list = Object.entries(root.qr ?? {}).sort((a, b) => a[1].no - b[1].no), order = useRef<string[]>([])
-  if (!order.current.length) order.current = mix(list.map(([k]) => k))
-  if ((root.hunt?.pool?.[ME]?.status ?? 'in') !== 'in' || root.hunt!.endsAt <= serverNow()) return null
-  return (
-    <section className="px-5 pb-6 space-y-3"><p className="text-center text-sm text-ink2">撳一張當掃到，或者用「掃 QR」對住任何 QR</p>
-      <div className="grid grid-cols-5 gap-2">{order.current.map((k) => {
-        const c = root.hunt?.claims?.[k]
-        return <button key={k} disabled={!!c} aria-label={c ? qrLabel(root.qr![k]) : '未開嘅卡'} onClick={() => go(k)} className={`card aspect-square flex flex-col items-center justify-center text-xs p-1 ${c ? 'text-ink3' : 'text-goldhi text-xl'}`}>{c ? <><span>{qrLabel(root.qr![k])}</span><span className="truncate max-w-full">{root.players?.[c.pid]?.name}</span></> : '✦'}</button>
-      })}</div></section>
   )
 }

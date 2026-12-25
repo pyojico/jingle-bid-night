@@ -52,6 +52,7 @@ export interface State {
   sealedRound?: string | null
   auction?: { name: string; price: number; pid?: string | null; soldAt?: number | null } | null
   unwrap?: { giftNo: number; openedAt?: number | null } | null
+  award?: string | null
 }
 /** 神經反應力。key = 'r' + round；times 由手機本地計，每回合只可以寫一次。 */
 export interface Reaction { run: string; round: number; key: string; startedAt: number; greenAt: number; times?: Map<Map<number>>; paid?: boolean }
@@ -73,7 +74,12 @@ export interface Quiz {
   idx: number; key: string; startAt?: number; endsAt?: number
   answers?: Map<Map<{ option: number; ms: number }>>; sound?: Map<true>; paid?: boolean
 }
+/** 每個 game 嘅結果。ts = 已經定咗；撤回就 attempt + 1，等 ledger id 唔會撞。auto = 網站 game 自己派嘅。 */
+export interface GameResult { attempt: number; ts?: number; win?: Map<number>; team?: Team | 'tie'; mult?: number; ids?: Map<string>; auto?: boolean }
+/** 獎項 / 隱藏獎金。ids: pid → ledger id；openAt 之前大螢幕未揭。 */
+export interface Award { attempt: number; name: string; openAt?: number; ids?: Map<string> }
 export interface Root {
+  results?: Map<GameResult>; awards?: Map<Award>
   questions?: Map<Question>; quiz?: Quiz
   reaction?: Reaction; qr?: Map<QrItem>; hunt?: Hunt
   config?: Config; state?: State; games?: Map<Game>; players?: Map<Player>

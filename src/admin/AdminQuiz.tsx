@@ -8,7 +8,7 @@ import { secsLeft, Sheet } from '../lib/ui'
 import { Card, useAdmin } from './Admin'
 
 const WHERE: [Where, string][] = [['phone', '手機'], ['screen', '大螢幕'], ['both', '兩邊']]
-export function QuizPanel({ note, on }: { note: React.ReactNode; on: boolean }) {
+export function QuizPanel({ on }: { on: boolean }) {
   const { root, state } = useStore()
   const { run, busy, ask } = useAdmin()
   const now = useNow()
@@ -20,12 +20,11 @@ export function QuizPanel({ note, on }: { note: React.ReactNode; on: boolean }) 
   const n = deck === 'song' ? nSong : deck === 'text' ? nText : qs.length
   return (
     <Card title="估歌王 / 問答" right={q?.idx ? <span className="text-sm text-ink2">第 {q.idx} / {q.total} 題</span> : undefined}>
-      {note}
       {!q && <>
         <div className="grid grid-cols-3 gap-2">{([['song', `歌 ${nSong}`], ['text', `知識 ${nText}`], ['all', `全部 ${qs.length}`]] as const).map(([k, t]) => <button key={k} className={`btn px-2 ${deck === k ? 'btn-on' : ''}`} aria-pressed={deck === k} onClick={() => setDeck(k)}>{t}</button>)}</div>
         <div className="flex gap-2 items-center"><label className="text-sm text-ink2 flex items-center gap-2 shrink-0">每題秒數<input className="field !w-20" type="number" min={5} max={28} value={limit} onChange={(e) => setLimit(+e.target.value || 0)} onBlur={() => setLimit(Math.min(28, Math.max(5, limit)))} /></label></div>
         {deck !== 'text' && <WherePick v={where} set={setWhere} />}
-        <button className="btn-gold w-full" disabled={!on || busy || !n} onClick={() => run(() => api.openQuiz(deck, Math.min(28, Math.max(5, limit)), where))}>{n ? `開場（${n} 題）` : '題庫未有題目，喺下面加'}</button></>}
+        <button className="btn-gold w-full" disabled={!on || busy || !n} onClick={() => run(() => api.openQuiz(deck, Math.min(28, Math.max(5, limit)), where))}>{n ? `開場（${n} 題）` : '題庫未有題目，去「更多 → 題庫」加'}</button></>}
       {q && ph === 'lobby' && <>
         {songs && q.where !== 'screen' && <p className="text-sm">已測試聲音 {pids.length - quiet.length} / {pids.length}{quiet.length > 0 && `，等緊：${quiet.map(nm).join('、')}`}</p>}
         {songs && q.where !== 'phone' && <p className="text-sm text-ink2">大螢幕要撳一下「開聲」先播到。</p>}

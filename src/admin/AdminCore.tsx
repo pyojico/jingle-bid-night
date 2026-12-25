@@ -28,23 +28,11 @@ export function Flow() {
   const [show, setShow] = useState<'individual' | 'team'>('individual')
   const cur = type ?? show
   const games = Object.entries(root.games ?? {}).filter(([, g]) => g.type === cur).sort((a, b) => a[1].order - b[1].order)
-  const g = type && state.gameId ? root.games?.[state.gameId] : undefined
-  const pids = Object.keys(root.players ?? {}), ready = pids.filter((p) => root.ready?.[p])
   return (
     <>
       <Card title="環節"><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {PHASES.map((p, i) => <button key={p.id} disabled={busy} onClick={() => p.id !== state.phase && ask(`跳去「${p.name}」？`, () => api.setPhase(p.id))} className={`btn text-left ${p.id === state.phase ? 'btn-on' : ''}`}><span className="text-ink3 mr-2">{i + 1}</span>{p.name}</button>)}
       </div></Card>
-      {type && (
-        <Card title={g ? `而家：${g.name}` : '揀個 game'}>
-          <div className="flex flex-wrap gap-2 items-center">
-            {type === 'individual' && <button className={`btn ${state.rulesOpen ? 'btn-on' : ''}`} disabled={!g || busy} onClick={() => run(() => api.setRules(!state.rulesOpen))}>{state.rulesOpen ? '✦ 收起規則，開始' : '顯示規則 + READY'}</button>}
-            <button className={`btn ${state.view === 'rank' ? 'btn-on' : ''}`} disabled={busy} onClick={() => run(() => api.setView(state.view === 'rank' ? 'game' : 'rank'))}>大螢幕：{state.view === 'rank' ? '排名' : '遊戲'}</button>
-            {g && g.rounds > 1 && <span className="flex items-center gap-1"><button className="btn" aria-label="上一回合" disabled={state.roundNo <= 1} onClick={() => run(() => api.setRoundNo(state.roundNo - 1))}>−</button>
-              <span className="px-2">第 {state.roundNo} / {g.rounds} 回合</span><button className="btn" aria-label="下一回合" disabled={state.roundNo >= g.rounds} onClick={() => run(() => api.setRoundNo(state.roundNo + 1))}>+</button></span>}
-          </div>
-          {state.rulesOpen && <p className="text-sm">READY {ready.length} / {pids.length}{ready.length < pids.length ? `，等緊：${pids.filter((p) => !root.ready?.[p]).map((p) => root.players![p].name).join('、')}` : '，齊人！'}</p>}
-        </Card>)}
       <Card title="Game 列表" right={!type && <button className="btn text-sm" onClick={() => setShow(show === 'team' ? 'individual' : 'team')}>睇{show === 'team' ? '個人賽' : '團隊賽'}</button>}>
         <ul className="divide-y divide-line">{games.map(([id, x], i) => (
           <li key={id} className="flex items-center gap-2 py-2">

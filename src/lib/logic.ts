@@ -1,5 +1,5 @@
 /** 純計算，唔掂 Firebase，方便測試。 */
-import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root } from './types'
+import type { Choice, Game, GameKind, Gift, Map, Opt, Phase, Player, QrItem, QrType, Question, QuizItem, Root, Team } from './types'
 
 export const nameKey = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ')
@@ -205,4 +205,26 @@ export function quizBoard(r: Root, now: number) {
     return { pid, p, score, right, last }
   }).sort((a, b) => b.score - a.score)
   return rows.map((a) => ({ ...a, rank: rows.filter((b) => b.score > a.score).length + 1 }))
+}
+
+// ── 每局結果同獎項 ──
+export const gamesOf = (r: Root, type: Game['type'] | null): [string, Game][] =>
+  Object.entries(r.games ?? {}).filter(([, g]) => g.type === type).sort((a, b) => a[1].order - b[1].order)
+export const isGolden = (id: string, g?: Game) => id === 'i3' || /金色回合/.test(g?.name ?? '')
+/** 獎金賽冇「派幣」呢步，時間到就當玩完。 */
+export const gameDone = (r: Root, id: string, now: number) =>
+  !!r.results?.[id]?.ts || (gameKind(id, r.games?.[id]) === 'hunt' && huntStatus(r, now) === 'over')
+export function teamWins(r: Root): Record<Team, number> {
+  const w = { red: 0, white: 0 }
+  for (const [id, g] of gamesOf(r, 'team')) { void g; const t = r.results?.[id]?.team; if (t === 'red' || t === 'white') w[t]++ }
+  return w
+}
+/** 系統計到嘅人選，只係提議，最後由 MC 揀。 */
+export function awardHint(r: Root, id: string, now: number): string[] {
+  const top = (rows: [string, number][]) => { const m = Math.max(...rows.map(([, v]) => v)); return rows.length && m > 0 ? rows.filter(([, v]) => v === m).map(([p]) => p) : [] }
+  const here = (l: string[]) => l.filter((p) => r.players?.[p])
+  if (id === 'a1') return here(top(Object.entries(soloScores(r))))
+  if (id === 'h2') return r.reaction ? here(top(reactionBoard(r, now).filter((b) => b.played).map((b) => [b.pid, b.avg]))) : []
+  if (id === 'h3') return here(Object.entries(r.choices?.c2?.picks ?? {}).filter(([, p]) => p.option === 'A').map(([p]) => p))
+  return []
 }

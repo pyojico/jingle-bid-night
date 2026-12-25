@@ -43,6 +43,12 @@ export const DEFAULT_GAMES: Map<Game> = {
   t8: g('team', 8, '暴力拆禮物', 1, '玩法：全部人圍圈，戴焗爐手套拆多層禮物。\n規則：擲骰擲到指定結果就換人。\n勝出：拆開最後一層嗰隊。'),
 }
 
+/** 跟總覽第 5 節；隱藏獎金嘅名可以喺 admin 改。 */
+export const DEFAULT_AWARDS: { id: string; name: string; hidden: boolean }[] = [
+  { id: 'a1', name: '個人 MVP', hidden: false }, { id: 'a2', name: '綜合 MVP', hidden: false },
+  { id: 'a3', name: '行最多路', hidden: false }, { id: 'a4', name: '拍賣最踴躍', hidden: false },
+  { id: 'h1', name: '最多次 All in', hidden: true }, { id: 'h2', name: '神經反應最慢', hidden: true }, { id: 'h3', name: '公共忠臣', hidden: true },
+]
 export const SAMPLE_QUESTIONS = ([
   ['聖誕老人邊隻馴鹿有紅鼻？', 'Rudolph', 'Dasher', 'Comet', 'Blitzen'],
   ['《平安夜》Silent Night 原文係邊種語言？', '德文', '英文', '法文', '拉丁文'],

@@ -4,7 +4,7 @@ import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth'
 import { connectDatabaseEmulator, getDatabase, onValue, ref, set } from 'firebase/database'
 import { createApi, type Api } from '../src/lib/api'
 import { SAMPLE_QUESTIONS } from '../src/lib/defaults'
-import { cleanTitle, quizBoard, quizPhase, quizPoints, titleKey, bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
+import { awardHint, gameDone, teamWins, cleanTitle, quizBoard, quizPhase, quizPoints, titleKey, bombsLeft, gameKind, huntStatus, reactionBoard, chanceDelta, eligible, giftOf, ranking, sealedPlan, settleChoice, shownBalance, soloScores, wonGift } from '../src/lib/logic'
 import type { Root } from '../src/lib/types'
 
 const NS = Date.now()
@@ -292,6 +292,28 @@ test('計分同歌名清理', () => {
   expect(cleanTitle('最佳損友 (Live) - Remastered 2020')).toBe('最佳損友'); expect(cleanTitle('Shall We Talk')).toBe('Shall We Talk')
   expect(titleKey('K歌之王 (粵語)')).toBe(titleKey('K歌之王')); expect(cleanTitle('(What) ')).toBe('(What)')
   for (const q of SAMPLE_QUESTIONS) expect(new Set([q.answer, ...q.wrong]).size).toBe(4)
+})
+test('每局結果同獎項：派一次、×2、撤回再派、錢包撤回過唔會退兩次', async () => {
+  const [a, b, c] = await join(3), all = () => [a, b, c].map(bal)
+  await mc.api.setTeam(a, 'red'); await mc.api.setTeam(b, 'red'); await mc.api.setTeam(c, 'white')
+  await mc.api.setPhase('individual'); await mc.api.setGame('i3'); await synced()
+  const rs = await Promise.allSettled([mc.api.settleGame({ [a]: 1, [b]: 2 }, 2), ph[0].api.settleGame({ [c]: 1 }, 2)]); await synced()
+  expect(rs.filter((r) => r.status === 'fulfilled').length).toBe(1)
+  await mc.api.undoGame('i3'); await synced(); expect(gameDone(mc.root(), 'i3', Date.now())).toBe(false)
+  await mc.api.settleGame({ [a]: 1, [b]: 2 }, 2); await synced()
+  await expect(mc.api.settleGame({ [a]: 1 }, 1)).rejects.toThrow('已經派咗')
+  expect(gameDone(mc.root(), 'i3', Date.now())).toBe(true); expect(awardHint(mc.root(), 'a1', Date.now())).toEqual([a])
+  await mc.api.setPhase('team'); await synced(); const base = all()
+  await mc.api.settleGame('red'); await synced(); expect(all()).toEqual([base[0] + 40, base[1] + 40, base[2]]); expect(teamWins(mc.root())).toEqual({ red: 1, white: 0 })
+  await mc.api.undo(mc.root().results!.t1.ids![a]); await synced(); await mc.api.undoGame('t1'); await synced(); expect(all()).toEqual(base)
+  await mc.api.settleGame('tie'); await synced(); expect(all()).toEqual(base); expect(teamWins(mc.root())).toEqual({ red: 0, white: 0 })
+  await mc.api.stepGame(1); await synced(); expect(mc.root().state!.gameId).toBe('t2')
+  await mc.api.setPhase('results'); await mc.api.showAward('a1', '個人 MVP'); await synced(); expect(mc.root().state!.award).toBe('a1')
+  await mc.api.giveAward('a1', '個人 MVP', [a, b]); await synced(); expect(all()).toEqual([base[0] + 30, base[1] + 30, base[2]])
+  expect(shownBalance(mc.root(), a, Date.now())).toBe(base[0]) // 大螢幕未揭之前手機唔劇透
+  await expect(mc.api.giveAward('a1', '個人 MVP', [c])).rejects.toThrow('已經派咗')
+  await mc.api.undoAward('a1'); await mc.api.giveAward('a1', '個人 MVP', [c]); await synced(); expect(all()).toEqual([base[0], base[1], base[2] + 30])
+  await mc.api.resetProgress(); await synced(); expect([mc.root().results, mc.root().awards]).toEqual([undefined, undefined])
 })
 test('重置進度保留玩家同禮物', async () => {
   const pids = await join(3); const id = await play({ 0: 10, 1: 20, 2: 30 }, pids); await mc.api.settle(id)
