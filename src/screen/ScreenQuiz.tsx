@@ -28,6 +28,7 @@ export function QuizScreen({ now }: { now: number }) {
     <div className="h-full flex flex-col justify-center" style={{ gap: vw(2) }}>
       <div className="flex items-center justify-between"><En>Question {roman(q.idx)} / {roman(q.total)}</En>{!done && <T s={6} className={`font-serif tabular-nums ${left <= 5 ? 'text-redfg' : 'text-goldhi'}`}>{left}</T>}</div>
       <div className="flex items-center justify-center" style={{ gap: vw(3) }}>
+        {item.image && <img src={item.image} alt="" className="rounded-card" style={{ height: vw(done ? 11 : 18) }} />}
         {done && item.song?.art && <img src={item.song.art} alt="" className="a-flip rounded-card" style={{ width: vw(11), height: vw(11) }} />}
         <div className={done && item.song ? 'text-left' : 'text-center'}><T s={3.8} className="font-serif">{done && item.song ? item.song.title : item.text}</T>{done && item.song && <T s={2.2} className="text-ink2">{item.song.artist}</T>}</div></div>
       <div className="grid grid-cols-2" style={{ gap: vw(1.4) }}>{item.options.map((o, i) => { const ok = done && i === item.answer; return <div key={i} className={`card flex items-center ${ok ? '!bg-ok !border-gold' : done ? 'opacity-40' : ''}`} style={{ padding: `${vw(1.3)} ${vw(2)}`, gap: vw(1.6) }}><T s={2.4} className="font-serif text-goldhi">{LETTERS[i]}</T><T s={2.5} className="font-serif flex-1 min-w-0">{o}</T>{done && <T s={2.2} className="font-serif">{count(i)} 人</T>}</div> })}</div>

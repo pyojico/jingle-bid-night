@@ -1,6 +1,7 @@
+import { DEFAULT_CARDS, DEFAULT_DIST, DEFAULT_DROP } from './cards'
 import type { Config, Game, Map, Phase, State } from './types'
 
-export const DEFAULT_CONFIG: Config = { playerCount: 10, startCoins: 100, choice2Threshold: 6 }
+export const DEFAULT_CONFIG: Config = { playerCount: 10, startCoins: 100, choice2Threshold: 6, cards: DEFAULT_CARDS, dropTable: DEFAULT_DROP, itemDist: DEFAULT_DIST }
 export const DEFAULT_STATE: State = { phase: 'lobby', gameId: null, roundNo: 1, view: 'game', rulesOpen: false }
 
 // U+FE0E：迫 iPhone 用單色字形，唔好變彩色 emoji
@@ -11,19 +12,23 @@ export const PHASES: { id: Phase; name: string; en: string; sub: string; rules?:
   { id: 'choice1', name: '2 選 1 #1', en: 'CHOICE I', sub: '祝福 / 庇護' },
   { id: 'individual', name: '個人賽', en: 'SOLO GAMES', sub: '10 人各自為戰' },
   { id: 'choice1_reveal', name: '#1 揭曉', en: 'CHOICE I', sub: '祝福 / 庇護 揭曉' },
+  { id: 'bonus', name: '獎金賽', en: 'BONUS HUNT', sub: '幸運 QR + 炸彈' },
+  { id: 'item_drop', name: '道具降臨', en: 'ITEM DROP', sub: '30 張特權卡',
+    rules: '玩法：30 張蓋住嘅卡，喺手機撳邊張就攞邊張。\n規則：每人最多 3 張，先到先得，30 秒完。\n用法：張卡會入咗你錢包，撳「使用」就得。' },
   { id: 'swap', name: 'Swap Market', en: 'SWAP MARKET', sub: '寶物交換 · 明拍',
     rules: '玩法：直接 show 實物，物主可以做 10 秒推銷，大家舉牌喊價。\n規則：唔限每人買幾多件；物主唔收幣。\n勝出：最高價者得，出價唔可以超過自己餘額。' },
   { id: 'choice2', name: '2 選 1 #2', en: 'CHOICE II', sub: '公共 / 個人' },
   { id: 'team', name: '團隊賽', en: 'TEAM BATTLE', sub: '紅白大戰' },
   { id: 'results', name: '最終結算', en: 'RESULTS', sub: '排名 · 獎項' },
   { id: 'choice3', name: '2 選 1 #3', en: 'CHOICE III', sub: '機會 / 命運' },
-  { id: 'chaos_auction', name: '大亂拍', en: 'CHAOS AUCTION', sub: '明拍',
-    rules: '玩法：現場舉牌喊價，最高價者得。\n規則：唔限每人買幾多件，出價唔可以超過自己餘額。\n提示：之後仲有暗拍，諗清楚留幾多幣。' },
   { id: 'sealed', name: 'Dear Santa 暗拍', en: 'FINAL BID', sub: '終極禮物拍賣',
-    rules: '玩法：每輪隨機一份禮物，20 秒內喺手機出價或者放棄。\n規則：每人只可以得一份；唔可以投自己送嘅禮物。\n勝出：最高價得；平手包剪揼；全部放棄就放去最尾再拍。' },
+    rules: '玩法：每輪隨機一份禮物，20 秒內喺手機出價或者放棄。\n規則：每人只可以得一份；唔可以投自己送嘅禮物。\n勝出：最高價得；平手包剪揼；全部放棄就放去最尾再拍。\n提示：之後仲有大亂拍搶菲林相機，諗清楚留幾多幣。' },
+  { id: 'chaos_auction', name: '大亂拍', en: 'CHAOS AUCTION', sub: '明拍',
+    rules: '玩法：現場舉牌喊價，最高價者得。\n規則：唔限每人買幾多件，出價唔可以超過自己餘額。\n主角：菲林相機。' },
   { id: 'unwrap', name: '拆禮物', en: 'UNWRAP', sub: '揭曉送禮人' },
+  { id: 'card', name: '個人卡片', en: 'YOUR CARD', sub: '全場排名' },
 ]
-export const phaseInfo = (p: Phase) => PHASES.find((x) => x.id === p)!
+export const phaseInfo = (p: Phase) => PHASES.find((x) => x.id === p) ?? PHASES[0]
 
 const g = (type: Game['type'], order: number, name: string, rounds: number, ruleText: string, noRank = false, kind: Game['kind'] = 'none'): Game =>
   ({ type, order, name, rounds, ruleText, noRank, kind })

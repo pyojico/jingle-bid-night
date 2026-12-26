@@ -1,3 +1,4 @@
+import { prize } from '../lib/cards'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import QRCode from 'qrcode'
@@ -18,7 +19,7 @@ export function ReactionPanel({ on }: { on: boolean }) {
       {!x && <button className="btn-gold w-full" disabled={!on || busy} onClick={() => run(() => api.startReaction(1, true))}>開始第 1 回合</button>}
       {x && !done && <p className="text-center font-serif text-xl">已撳 {n} / {Object.keys(root.players ?? {}).length}</p>}
       {x && done && !end && <button className="btn-gold w-full" disabled={!on || busy} onClick={() => run(() => api.startReaction(x.round + 1))}>開始第 {x.round + 1} 回合</button>}
-      {end && <button className="btn-gold w-full" disabled={!on || busy || x!.paid} onClick={() => ask(`派幣俾頭 3 名？\n${board.filter((b) => b.played && b.rank <= 3).map((b) => `${roman(b.rank)} ${b.p.name} +${[50, 30, 20][b.rank - 1]}`).join('\n') || '冇人有成績'}`, () => api.payReaction(), '派咗')}>{x!.paid ? '已派幣 ✦' : '派幣俾頭 3 名'}</button>}
+      {end && <button className="btn-gold w-full" disabled={!on || busy || x!.paid} onClick={() => ask(`派幣俾頭 3 名？\n${board.filter((b) => b.played && b.rank <= 3).map((b) => `${roman(b.rank)} ${b.p.name} +${prize(root, state.gameId ?? '', b.rank)}${b.p.activeMultiplier ? `（倍數卡 ×${b.p.activeMultiplier.value}）` : ''}`).join('\n') || '冇人有成績'}`, () => api.payReaction(), '派咗')}>{x!.paid ? '已派幣 ✦' : '派幣俾頭 3 名'}</button>}
       {x && <div className="grid grid-cols-2 gap-2"><button className="btn text-sm" disabled={!on || busy || !done || x.paid} onClick={() => ask(`重玩第 ${x.round} 回合？今回合成績會清走。`, () => api.startReaction(x.round))}>重玩今回合</button>
         <button className="btn text-sm" disabled={!on || busy || !done} onClick={() => ask(`由第 1 回合重新嚟過？${x.paid ? '\n已經派咗嘅幣唔會退，要去錢包撤回。' : ''}`, () => api.startReaction(1, true))}>成局重嚟</button></div>}
       {x && board.length > 0 && board[0].times.length > 0 && <ul className="divide-y divide-line text-sm">{board.map((b) => <li key={b.pid} className="flex gap-2 py-1.5 items-baseline"><span className="w-8 font-serif text-goldhi">{roman(b.rank)}</span><span className="flex-1 min-w-0 truncate">{b.p.name}</span>

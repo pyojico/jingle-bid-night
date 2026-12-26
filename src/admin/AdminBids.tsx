@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { holds } from '../lib/cards'
 import { choiceText } from '../lib/defaults'
 import { choiceStatus, eligible, giftNoOf, phaseChoice, sealedPlan, soloScores, sortedPlayers, wonGift } from '../lib/logic'
 import { api, useNow, useStore } from '../lib/store'
@@ -99,6 +100,7 @@ export function Sealed() {
     <>
       {state.phase !== 'sealed' && <p className="text-sm text-redfg bg-redbg rounded-card px-3 py-2">而家唔係暗拍環節，喺上面轉環節先。</p>}
       {(noReg.length > 0 || left.length !== need.length) && <p className="text-sm bg-redbg text-redfg rounded-card px-3 py-2">禮物剩 {left.length} 份，未有禮物嘅人 {need.length} 個{noReg.length ? `；未登記：${noReg.map(nm).join('、')}` : ''}。冇嚟嘅人要先喺「玩家」刪走。</p>}
+      {state.nextGift && <p className="card btn-on px-3 py-2 text-sm">主導權：下一份指定拍 #{state.nextGift}</p>}
       <Card title={rd ? `今輪 #${rd.giftNo} · ${{ shown: '已揭開', bidding: '投標中', tie: '平手', sold: 'SOLD', unsold: '流拍', cancelled: '已取消' }[rd.status]}` : `目錄 · 剩 ${left.length} 份`}>
         {rd?.status === 'shown' && <button className="btn-gold w-full" disabled={busy} onClick={() => run(() => api.startBidding(id!))}>開始投標（20 秒）</button>}
         {rd?.status === 'bidding' && <>
@@ -106,9 +108,9 @@ export function Sealed() {
           <p className="text-sm text-center">已回應 {bids.length} / {el.length}{el.length > bids.length && `，等緊：${el.filter((p) => !bids.includes(p)).map(nm).join('、')}`}</p>
           <div className="grid grid-cols-2 gap-2"><button className="btn" disabled={busy || now > rd.deadline!} onClick={() => run(() => api.extend(id!, 10))}>加時 10 秒</button>
             <button className="btn" disabled={busy} onClick={() => ask('即刻截止同判定？', () => api.settle(id!))}>即刻判定</button></div></>}
-        {rd?.status === 'tie' && <><p>◈ {rd.result?.price} 平手，包剪揼後揀贏家：</p><PlayerGrid sel={[]} only={rd.result?.tie} onTap={(p) => ask(`${nm(p)} 贏？`, () => api.breakTie(id!, p), 'SOLD')} /></>}
+        {rd?.status === 'tie' && <><p>◈ {rd.result?.price} 平手{rd.result?.tie?.some((p) => holds(root, p, 'priority')) ? '，佢哋都有優先特權' : ''}，包剪揼後揀贏家：</p><PlayerGrid sel={[]} only={rd.result?.tie} onTap={(p) => ask(`${nm(p)} 贏？`, () => api.breakTie(id!, p), 'SOLD')} /></>}
         {rd?.status === 'sold' && <p className="font-serif text-xl">{nm(rd.result?.winnerPid)} ◈ {rd.result?.price}{rd.result?.swap && `；${nm(rd.result.swap.pid)} 攞 #${rd.result.swap.giftNo}`}</p>}
-        {!active && <button className="btn-gold w-full" disabled={busy || revealing || state.phase !== 'sealed' || plan.kind === 'done' || plan.kind === 'stuck'} onClick={next}>{plan.kind === 'done' ? '全部拍晒 ✦' : plan.kind === 'auto' || plan.kind === 'swap' ? '派最後一份' : revealing ? '大螢幕揭曉緊…' : '下一份（隨機）'}</button>}
+        {!active && <button className="btn-gold w-full" disabled={busy || revealing || state.phase !== 'sealed' || plan.kind === 'done' || plan.kind === 'stuck'} onClick={next}>{plan.kind === 'done' ? '全部拍晒 ✦' : plan.kind === 'auto' || plan.kind === 'swap' ? '派最後一份' : revealing ? '大螢幕揭曉緊…' : state.nextGift ? `下一份（#${state.nextGift}）` : '下一份（隨機）'}</button>}
         {rd && !revealing && rd.status !== 'bidding' && rd.status !== 'tie' && <button className="btn w-full" disabled={busy} onClick={() => run(() => api.showCatalog())}>{rd.status === 'shown' ? '取消今輪，' : ''}返去目錄</button>}
       </Card>
       <Card title="成交">{!sold.length && <p className="text-ink3">未有成交</p>}<ul className="divide-y divide-line">{sold.map(([k, r]) => <li key={k} className="flex items-center justify-between gap-2 py-2"><span>#{r.giftNo} → {nm(r.result?.winnerPid)} <span className="text-goldhi font-serif">◈ {r.result?.price}</span></span>

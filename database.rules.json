@@ -7,6 +7,11 @@
         ".validate": "newData.hasChildren(['name', 'nameKey', 'balance'])",
         "balance": {
           ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "cards": {
+          "$iid": {
+            ".validate": "data.exists() || !root.child('cardUses/' + $iid).exists() || root.child('cardUses/' + $iid + '/status').val() === 'rejected'"
+          }
         }
       }
     },
@@ -56,6 +61,11 @@
             ".validate": "!data.exists() && $k === root.child('quiz/key').val() && now >= root.child('quiz/startAt').val() - 500 && now <= root.child('quiz/endsAt').val() + 800 && newData.child('option').isNumber() && newData.child('option').val() >= 0 && newData.child('option').val() <= 3 && newData.child('ms').isNumber() && newData.child('ms').val() >= 0"
           }
         }
+      },
+      "drops": {
+        "$k": {
+          ".validate": "!data.exists()"
+        }
       }
     },
     "results": {
@@ -75,6 +85,31 @@
             ".validate": "!data.exists() && $k === root.child('spy/key').val() && now >= root.child('spy/endsAt').val() - 500 && now <= root.child('spy/voteEndsAt').val() + 800 && newData.child('ms').isNumber() && newData.child('ms').val() >= 0 && newData.child('pid').isString() && root.child('spy/rounds/' + $k + '/dancers/' + newData.child('pid').val()).exists() && !root.child('spy/rounds/' + $k + '/dancers/' + $pid).exists()"
           }
         }
+      }
+    },
+    "bank": {
+      "balance": {
+        ".validate": "newData.isNumber() && newData.val() >= 0"
+      }
+    },
+    "config": {
+      "cards": {
+        "$c": {
+          "shopPrice": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "shopStock": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "blackStock": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          }
+        }
+      }
+    },
+    "cardUses": {
+      "$id": {
+        ".validate": "newData.child('n').isString() && ((!data.exists() || data.child('status').val() === 'rejected') ? root.child('players/' + newData.child('pid').val() + '/cards/' + $id).exists() : (data.child('status').val() === 'pending' || data.child('n').val() === newData.child('n').val()))"
       }
     }
   }

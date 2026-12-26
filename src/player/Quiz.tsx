@@ -35,6 +35,7 @@ export default function QuizPage({ pid, now }: { pid: string; now: number }) {
     <div className="my-auto text-center space-y-5">
       <div className="flex justify-between items-center">{head}{!done && <span role="timer" className={`font-serif text-3xl tabular-nums ${left <= 5 ? 'text-redfg' : 'text-goldhi'}`}>{left}</span>}</div>
       <h2 className="font-serif text-2xl">{item.text}</h2>
+      {item.image && <img src={item.image} alt="題目圖" className="mx-auto max-h-[32dvh] rounded-card" />}
       {blocked && !done && <button className="btn-gold w-full" onClick={resume}>◈ 撳一下開聲</button>}
       <div className="space-y-3">{item.options.map((o, i) => {
         const right = done && i === item.answer, bad = done && picked === i && !right

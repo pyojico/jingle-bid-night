@@ -57,7 +57,7 @@ export async function start(id: PlayId, live: () => boolean) {
     await api.openQuiz('all', 20, 'both')
     await Promise.all(bots().map((b) => api.soundOk(b)))
     if (!deck) await api.nextQuestion()
-  } else if (id === 'hunt') { await api.setPhase('individual'); await api.setGame('i5'); await api.createQr(); await api.startHunt(90) }
+  } else if (id === 'hunt') { await api.setPhase('bonus'); await api.createQr(); await api.startHunt(90) }
   else if (id === 'sealed') {
     await api.setPhase('sealed'); await openGift()
     // 頭一份唔好撞正自己送嗰份，費事一開就冇得玩
@@ -137,12 +137,16 @@ export async function startFull(live: () => boolean) {
   // 彩排由正式開局幣開始，先睇到真實嘅幣值走勢
   for (const pid in r.players) { r.players[pid].balance = 100; r.ledger![`start_${pid}`].amount = 100 }
   r.presence = Object.fromEntries(Object.keys(r.players!).map((p) => [p, { x: true as const }]))
+  // 俾你兩張卡試用
+  r.players![ME].cards = { demo1: { cardId: 'double', source: 'admin', ts: serverNow() - 60000 }, demo2: { cardId: 'steal', source: 'admin', ts: serverNow() - 60000 } }
   resetSandbox(r)
   await api.addQuestions([...deck.filter((q) => q.wrong.length === 3), ...mix(SAMPLE_QUESTIONS).slice(0, 5)])
   if (topics.length) await api.addTopics(topics)
   await api.createQr()
 }
 export const botReady = () => timers((later) => { for (const b of bots()) later(serverNow() + between(400, 2500), () => api.setReady(b)) })
+/** 搶道具：開始後 1 秒起，每人搶 0–3 張。 */
+export const botItems = () => timers((later) => { const d = getRoot().itemDrop!; for (const b of bots()) for (let i = 0; i < 3; i++) later(d.startAt + between(1200, 14000), async () => { const free = Object.entries(getRoot().itemDrop?.slots ?? {}).filter(([, s]) => !s.pid).map(([k]) => k); if (free.length > 4 && Math.random() < 0.85) await api.claimItem(b, mix(free)[0]) }) })
 export const botSound = () => { bots().forEach((b) => { void api.soundOk(b) }) }
 export const botSpySound = () => { bots().forEach((b) => { void api.soundSpy(b) }) }
 /** 停歌之後先投；一半機會投中。 */

@@ -25,16 +25,22 @@ export function shownBalance(r: Root, pid: string, now: number): number {
   for (const e of Object.values(r.ledger ?? {})) if (e.pid === pid && e.ts > now) b -= e.amount
   return Math.max(0, b)
 }
-export function ranking(r: Root, now: number): { pid: string; p: Player; rank: number }[] {
-  const rows = sortedPlayers(r).map(([pid, p]) => ({ pid, p, b: shownBalance(r, pid, now) })).sort((a, b) => b.b - a.b)
+/** 總共賺過幾多：唔扣拍賣同買嘢。最後嘅全場排名用呢個，費事投得禮物嘅人跌到尾。 */
+export function earned(r: Root, pid: string, now: number): number {
+  let b = shownBalance(r, pid, now)
+  for (const e of Object.values(r.ledger ?? {})) if (e.pid === pid && e.ts <= now && !e.undone && !e.undoOf && (e.kind === 'win' || e.refId?.startsWith('buy:'))) b -= e.amount
+  return b
+}
+export function ranking(r: Root, now: number, value: (r: Root, pid: string, now: number) => number = shownBalance): { pid: string; p: Player; rank: number }[] {
+  const rows = sortedPlayers(r).map(([pid, p]) => ({ pid, p, b: value(r, pid, now) })).sort((a, b) => b.b - a.b)
   return rows.map((x) => ({ pid: x.pid, p: x.p, rank: rows.findIndex((y) => y.b === x.b) + 1 }))
 }
-/** 個人賽賺幣（唔計 noRank 嘅 game），俾 MC 參考揀頭 3 / 尾 3。 */
+/** 個人賽賺幣（唔計 noRank 嘅 game），俾 MC 參考揀頭 3 / 尾 3。倍數卡唔計，費事買卡買到名次。 */
 export function soloScores(r: Root): Map<number> {
   const out: Map<number> = {}
   for (const e of Object.values(r.ledger ?? {})) {
     const g = e.gameId ? r.games?.[e.gameId] : undefined
-    if (g?.type === 'individual' && !g.noRank && e.kind !== 'win' && !e.undone && !e.undoOf) out[e.pid] = (out[e.pid] ?? 0) + e.amount
+    if (g?.type === 'individual' && !g.noRank && e.kind !== 'win' && !e.undone && !e.undoOf) out[e.pid] = (out[e.pid] ?? 0) + e.amount / (e.mult?.value ?? 1)
   }
   return out
 }
@@ -107,7 +113,8 @@ export type Plan =
   | { kind: 'auto'; giftNo: number; pid: string }
   | { kind: 'swap'; giftNo: number; pid: string; withGift: number; withPid: string }
   | { kind: 'stuck' }
-export function sealedPlan(r: Root, rand = Math.random): Plan {
+/** want = 主導權指定嗰份。 */
+export function sealedPlan(r: Root, rand = Math.random, want?: number | null): Plan {
   const left = Object.entries(r.gifts ?? {}).filter(([, g]) => g.status !== 'sold')
   const need = sortedPlayers(r).map(([pid]) => pid).filter((pid) => !wonGift(r, pid))
   if (!left.length || !need.length) return { kind: 'done' }
@@ -119,6 +126,7 @@ export function sealedPlan(r: Root, rand = Math.random): Plan {
     return prev ? { kind: 'swap', giftNo, pid, withGift: giftNoOf(prev[0]), withPid: prev[1].winnerPid! } : { kind: 'stuck' }
   }
   const ok = left.filter(([k]) => eligible(r, giftNoOf(k)).length)
+  if (want && ok.some(([k]) => giftNoOf(k) === want)) return { kind: 'next', giftNo: want }
   const open = ok.filter(([, g]) => g.status === 'open')
   if (open.length) return { kind: 'next', giftNo: giftNoOf(open[Math.floor(rand() * open.length)][0]) }
   const q = ok.sort((a, b) => (a[1].queuedAt ?? 0) - (b[1].queuedAt ?? 0))[0]
@@ -130,7 +138,7 @@ export function sealedPlan(r: Root, rand = Math.random): Plan {
 export const gameKind = (id: string | null | undefined, g: Game | undefined): GameKind =>
   !g ? 'none' : g.kind ?? (id === 'i1' ? 'reaction' : id === 'i2' ? 'quiz' : id === 'i3' ? 'photo' : id === 'i4' ? 'spy' : id === 'i5' ? 'hunt' : 'none')
 export const activeKind = (r: Root): GameKind =>
-  r.state?.phase === 'individual' ? gameKind(r.state.gameId, r.games?.[r.state.gameId ?? '']) : 'none'
+  r.state?.phase === 'bonus' ? 'hunt' : r.state?.phase === 'individual' ? gameKind(r.state.gameId, r.games?.[r.state.gameId ?? '']) : 'none'
 
 export const MISS = 999
 export const REACT_WINDOW = 3000 // 轉綠後幾耐收回合
@@ -177,7 +185,7 @@ export const sortedQuestions = (r: Root): [string, Question][] =>
   Object.entries(r.questions ?? {}).sort((a, b) => a[1].order - b[1].order || (a[0] < b[0] ? -1 : 1))
 export const makeItem = (q: Question, rand = Math.random): QuizItem => {
   const options = shuffle([q.answer, ...q.wrong], rand)
-  return { type: q.type, text: q.text, options, answer: options.indexOf(q.answer), ...(q.song ? { song: q.song } : {}) }
+  return { type: q.type, text: q.text, options, answer: options.indexOf(q.answer), ...(q.song ? { song: q.song } : {}), ...(q.image ? { image: q.image } : {}) }
 }
 /** 去走 (Live)、- Remastered 呢啲尾巴，用嚟顯示同分辨係咪同一首。 */
 export const cleanTitle = (s: string) => s.replace(/\s*[([（【].*?[)\]）】]/g, '').replace(/\s+[-–—]\s+.*$/, '').trim() || s.trim()
@@ -287,8 +295,11 @@ export function photoBoard(r: Root) {
 }
 
 // ── 每局結果同獎項 ──
+/** 獎金賽有自己嘅環節，唔算入個人賽 5 個 game。 */
+export const isHunt = (id: string, g: Game) => gameKind(id, g) === 'hunt'
+export const huntGame = (r: Root) => Object.entries(r.games ?? {}).find(([id, g]) => isHunt(id, g))?.[0] ?? null
 export const gamesOf = (r: Root, type: Game['type'] | null): [string, Game][] =>
-  Object.entries(r.games ?? {}).filter(([, g]) => g.type === type).sort((a, b) => a[1].order - b[1].order)
+  Object.entries(r.games ?? {}).filter(([id, g]) => g.type === type && !isHunt(id, g)).sort((a, b) => a[1].order - b[1].order)
 export const isGolden = (id: string, g?: Game) => id === 'i3' || /金色回合/.test(g?.name ?? '')
 /** 獎金賽冇「派幣」呢步，時間到就當玩完。 */
 export const gameDone = (r: Root, id: string, now: number) =>

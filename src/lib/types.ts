@@ -1,13 +1,32 @@
 export type Phase =
   | 'lobby' | 'choice1' | 'individual' | 'choice1_reveal' | 'swap' | 'choice2'
   | 'team' | 'results' | 'choice3' | 'chaos_auction' | 'sealed' | 'unwrap'
+  | 'bonus' | 'item_drop' | 'card'
 export type Team = 'red' | 'white'
 export type Map<T> = Record<string, T>
 
-export interface Config { playerCount: number; startCoins: number; choice2Threshold: number }
+export type Tier = 'I' | 'II' | 'III'
+export type CardId = 'double' | 'minus_time' | 'xray' | 'control' | 'steal' | 'plus_time' | 'robbery' | 'triple' | 'priority' | 'robin_hood'
+export interface CardCfg { shopPrice: number; shopStock: number; blackStock: number }
+/** 團隊賽只用 first（贏隊每人）。 */
+export interface Weights { first: number; second: number; third: number; dropEnabled: boolean; dropRate: number }
+export interface Config {
+  playerCount: number; startCoins: number; choice2Threshold: number
+  cards?: Map<CardCfg>; dropTable?: Record<Tier, number>; itemDist?: Record<Tier, number>; gameWeights?: Map<Partial<Weights>>
+}
+export type CardSource = 'shop' | 'black' | 'drop' | 'item_drop' | 'admin'
+export interface OwnedCard { cardId: CardId; source: CardSource; ts: number }
+export interface Multiplier { value: number; cardIid: string }
+/** key = 張卡嘅 iid，所以一張卡只可以用一次；n = 每次寫入嘅獨立編號。 */
+export interface CardUse { pid: string; cardId: CardId; target?: string; round?: string; status: 'pending' | 'done' | 'rejected'; ts: number; n: string }
+export interface Banner { text: string; pid?: string; gold?: boolean; ts: number }
+export interface ItemSlot { cardId: CardId; pid?: string; at?: number; given?: boolean }
+export interface ItemDrop { run: string; startAt: number; deadline: number; slots: Map<ItemSlot> }
 export interface Player {
   name: string; nameKey: string; avatar: string; team?: Team | null
   balance: number; deviceUid?: string | null; createdAt: number
+  cards?: Map<OwnedCard>; activeMultiplier?: Multiplier | null
+  frame?: string | null; theme?: string | null; sticker?: string | null; owned?: Map<true>
 }
 export type GameKind = 'none' | 'reaction' | 'hunt' | 'quiz' | 'spy' | 'photo'
 export interface Game {
@@ -19,7 +38,7 @@ export interface Game {
 /** ts 可以係將來時間：手機到時先彈 toast 同更新餘額，等大螢幕動畫先行。 */
 export interface Ledger {
   pid: string; amount: number; reason: string; ts: number; nonce: string
-  kind?: 'coin' | 'win'; undone?: boolean; undoOf?: string; refId?: string; gameId?: string; phase?: Phase
+  kind?: 'coin' | 'win' | 'note'; mult?: Multiplier; item?: string; undone?: boolean; undoOf?: string; refId?: string; gameId?: string; phase?: Phase
 }
 export interface Gift {
   ownerPid: string; adjectives: string[]; catalogIdx: number
@@ -44,6 +63,7 @@ export interface Round {
   result?: {
     revealAt: number; soldAt?: number; winnerPid?: string; price: number
     ordered?: { pid: string; amount: number }[]; tie?: string[]
+    priority?: string // 用優先特權贏平手
     auto?: boolean; swap?: { giftNo: number; pid: string } // 同邊份、邊個對調
   }
 }
@@ -55,6 +75,9 @@ export interface State {
   unwrap?: { giftNo: number; openedAt?: number | null } | null
   award?: string | null
   playing?: boolean | null // 團隊賽：規則頁 → 進行中
+  playingAt?: number | null // 大螢幕計時用
+  nextGift?: number | null // 主導權指定嘅下一份
+  split?: number | null // 分隊動畫開始時間
 }
 /** 神經反應力。key = 'r' + round；times 由手機本地計，每回合只可以寫一次。 */
 export interface Reaction { run: string; round: number; key: string; startedAt: number; greenAt: number; times?: Map<Map<number>>; paid?: boolean }
@@ -67,14 +90,17 @@ export interface Hunt {
 }
 export interface Song { trackId: number; title: string; artist: string; url: string; art?: string }
 /** 題庫。歌曲題 answer = 歌名；開場嗰陣先洗亂選項。 */
-export interface Question { type: 'song' | 'text'; text: string; answer: string; wrong: string[]; order: number; song?: Song }
-export interface QuizItem { type: 'song' | 'text'; text: string; options: string[]; answer: number; song?: Song }
+export type QType = 'song' | 'text' | 'image'
+/** image = 縮細咗嘅 data URL 或者網址；gameId 空 = 邊個問答 game 都用得。 */
+export interface Question { type: QType; text: string; answer: string; wrong: string[]; order: number; song?: Song; image?: string; gameId?: string }
+export interface QuizItem { type: QType; text: string; options: string[]; answer: number; song?: Song; image?: string }
 export type Where = 'phone' | 'screen' | 'both'
 /** idx 0 = 開場（測試聲音）；key = 'q' + idx。 */
 export interface Quiz {
   run: string; gameId?: string | null; total: number; limit: number; where: Where; items: Map<QuizItem>
   idx: number; key: string; startAt?: number; endsAt?: number
   answers?: Map<Map<{ option: number; ms: number }>>; sound?: Map<true>; paid?: boolean
+  drops?: Map<string> // 每題跌落：pid 或者 none
 }
 /** 誰是臥底：一條題目 = 兩首歌；開始嗰下先抽邊首係臥底歌。 */
 export interface SpyTopic { name: string; a: Song; b: Song; order: number }
@@ -94,6 +120,7 @@ export interface GameResult { attempt: number; ts?: number; win?: Map<number>; t
 /** 獎項 / 隱藏獎金。ids: pid → ledger id；openAt 之前大螢幕未揭。 */
 export interface Award { attempt: number; name: string; openAt?: number; ids?: Map<string>; by?: string }
 export interface Root {
+  bank?: { balance: number }; shop?: { open?: boolean }; cardUses?: Map<CardUse>; banners?: Map<Banner>; itemDrop?: ItemDrop; wordBanks?: Map<string>
   draws?: Map<Map<Draw>> // gameId → r{回合}
   spyTopics?: Map<SpyTopic>; spy?: Spy; photoPrompts?: string; photo?: Photo
   results?: Map<GameResult>; awards?: Map<Award>

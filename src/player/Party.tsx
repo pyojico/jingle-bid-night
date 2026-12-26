@@ -1,5 +1,6 @@
 /** 誰是臥底音樂版、影相任務、團隊賽規則／待機。 */
 import { useEffect, useState } from 'react'
+import { paidOf, prize } from '../lib/cards'
 import { TEAM_INFO } from '../lib/defaults'
 import { gamesOf, photoBoard, photoPhase, roman, sortedPlayers, spyBoard, spyPhase, spyTally } from '../lib/logic'
 import { isUnlocked, testSound, useTimedAudio } from '../lib/sound'
@@ -85,7 +86,7 @@ export function TeamPage({ pid, now }: { pid: string; now: number }) {
   const rows = <dl className="text-left divide-y divide-line">{[...ruleRows(g.ruleText), ...(info ? [['出場', info.who], ['準備', info.prep]] : [])].map(([k, v], i) => <div key={i} className="flex gap-4 py-3"><dt className="font-serif text-goldhi w-12 shrink-0">{k}</dt><dd className="flex-1 leading-relaxed">{v}</dd></div>)}</dl>
   if (res?.ts) return (
     <div className="my-auto text-center space-y-6 a-fade" key={`${id}r`}>{head}<Divider />
-      <p className="a-pop font-serif text-3xl">{res.team === 'tie' ? '打和' : res.team === team ? <span className="text-goldhi">你隊贏！+40</span> : `${res.team === 'red' ? '紅' : '白'}隊贏`}</p>
+      <p className="a-pop font-serif text-3xl">{res.team === 'tie' ? '打和' : res.team === team ? <span className="text-goldhi">你隊贏！+{paidOf(root, res.ids, pid) ?? prize(root, id, 1)}</span> : `${res.team === 'red' ? '紅' : '白'}隊贏`}</p>
       <p className="text-ink2">{res.team === 'tie' ? '今局冇派幣' : res.team === team ? '٩(◕‿◕)۶' : '下一局追返'}</p></div>)
   if (state.playing) return (
     <div className="my-auto text-center space-y-6 a-fade" key={`${id}p`}>{head}<p className="a-pop font-serif text-3xl text-goldhi">進行中</p>
@@ -93,6 +94,6 @@ export function TeamPage({ pid, now }: { pid: string; now: number }) {
       <button className="btn w-full" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收埋規則' : '◈ 睇規則'}</button>{open && rows}</div>)
   return (
     <div className="my-auto text-center space-y-5 a-fade" key={id}>{head}
-      <p className="flex items-center justify-center gap-2 text-ink2">{team ? <>你係 <TeamTag team={team} className="text-base px-3 py-1" /> 隊 · 贏咗每人 +40</> : '等 MC 分隊'}</p><Divider />{rows}
+      <p className="flex items-center justify-center gap-2 text-ink2">{team ? <>你係 <TeamTag team={team} className="text-base px-3 py-1" /> 隊 · 贏咗每人 +{prize(root, id, 1)}</> : '等 MC 分隊'}</p><Divider />{rows}
       <p className="text-ink2 text-sm">等 MC 叫開始</p></div>)
 }

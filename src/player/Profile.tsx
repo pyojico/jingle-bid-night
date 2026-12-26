@@ -1,21 +1,21 @@
 import { useState } from 'react'
 import { choiceText } from '../lib/defaults'
 import { giftOf, wonGift } from '../lib/logic'
-import { api, useStore } from '../lib/store'
+import { useStore } from '../lib/store'
 import type { Player } from '../lib/types'
-import { Divider } from '../lib/ui'
-import { AvatarPicker } from './PlayerApp'
+import { FRAMES, STICKERS, THEMES } from '../lib/cards'
+import { Avatar, Divider } from '../lib/ui'
+import { RankList } from './Extra'
 
-export default function Profile({ pid, p, now, onClose }: { pid: string; p: Player; now: number; onClose: () => void }) {
-  const { root, config } = useStore()
+export default function Profile({ pid, p, now, onClose, toLook }: { pid: string; p: Player; now: number; onClose: () => void; toLook: () => void }) {
+  const { root, state, config } = useStore()
   const [peek, setPeek] = useState(false)
   const gift = giftOf(root, pid), won = wonGift(root, pid)
-  const log = Object.entries(root.ledger ?? {}).filter(([, e]) => e.pid === pid && e.ts <= now).sort((a, b) => b[1].ts - a[1].ts)
   const H = ({ children }: { children: string }) => <h3 className="font-serif text-goldhi mb-3">{children}</h3>
   return (
     <div className="space-y-7 a-fade">
       <button className="btn" onClick={onClose}>← 返去</button>
-      <section><H>頭像</H><AvatarPicker value={p.avatar} onChange={(a) => api.setAvatar(pid, a)} /></section>
+      <section><H>裝扮</H><div className="card p-4 pl-6 flex items-center gap-6"><Avatar p={p} size={52} /><p className="flex-1 text-sm text-ink2">{FRAMES[p.frame ?? 'none']?.name ?? '無'}邊框<br />{p.theme ? `${THEMES[p.theme]?.name}主題` : '冇主題'}{p.sticker ? `、${STICKERS[p.sticker]}` : ''}</p><button className="btn" onClick={toLook}>改裝扮</button></div></section>
       {gift && <section><H>我送嘅禮物</H>
         <div className="card p-5 text-center space-y-3">
           <p className="font-serif text-4xl text-goldhi">#{gift[0]}</p>
@@ -31,10 +31,9 @@ export default function Profile({ pid, p, now, onClose }: { pid: string; p: Play
           const c = root.choices?.[`c${n}`], r = c?.result, done = r && now >= (r.flips[pid] ?? 0), o = (done ? r.options[pid] : undefined) ?? c?.picks?.[pid]?.option, v = r?.payouts[pid] ?? 0
           return <li key={n} className="flex justify-between p-3"><span className="text-ink2">#{n}</span><span>{o ? choiceText(n, config.choice2Threshold)[o].title : '—'}</span><span className="text-goldhi font-serif">{done ? `${v < 0 ? '−' : '+'}${Math.abs(v)}` : '未揭曉'}</span></li>
         })}</ul></section>
-      <section><H>幣記錄</H>
-        {log.length ? <ul className="card divide-y divide-line">{log.map(([id, e]) => (
-          <li key={id} className="flex justify-between gap-4 p-3"><span className={e.undone ? 'line-through text-ink3' : ''}>{e.reason}</span><span className="font-serif text-goldhi">{e.amount < 0 ? '−' : '+'}{Math.abs(e.amount)}</span></li>))}</ul> : <p className="text-ink3">未有記錄</p>}
-      </section><Divider className="pb-6" />
+      {/* 暗拍期間唔顯示排名 */}
+      {state.phase !== 'sealed' && <section><H>排行榜</H><RankList pid={pid} now={now} final={state.phase === 'card'} /></section>}
+      <Divider className="pb-6" />
     </div>
   )
 }

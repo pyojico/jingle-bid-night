@@ -5,6 +5,7 @@ import { useStore } from '../lib/store'
 import type { Draw, Player, Team } from '../lib/types'
 import { Divider, secsLeft } from '../lib/ui'
 import { ruleRows } from '../player/Party'
+import { Top3 } from './ScreenCards'
 import { Av, En, T, Tally, vw } from './Screen'
 
 const Wrap = ({ children }: { children: ReactNode }) => <div className="h-full flex flex-col items-center justify-center text-center" style={{ gap: vw(2.2) }}>{children}</div>
@@ -51,12 +52,13 @@ function DrawBoard({ d, all, now }: { d: Draw; all: Record<string, Draw>; now: n
   }
   return <div className="flex items-center" style={{ gap: vw(3) }}>{side('red')}<T s={4} className="font-serif text-goldhi">VS</T>{side('white')}</div>
 }
+const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 export function TeamScreen({ now }: { now: number }) {
   const { root, state } = useStore()
   const id = state.gameId!, g = root.games![id], list = gamesOf(root, 'team'), info = TEAM_INFO[id], all = root.draws?.[id], d = all?.[`r${state.roundNo}`]
   const head = <En>Team Battle · {roman(list.findIndex(([x]) => x === id) + 1)} / {roman(list.length)}</En>
   if (state.playing && d) return <Wrap key={`${id}${state.roundNo}`}>{head}<T s={3.4} className="font-serif">{g.name} · 第 {state.roundNo} / {g.rounds} 回合</T><DrawBoard d={d} all={all!} now={now} /></Wrap>
-  if (state.playing) return <Wrap key={`${id}p`}>{head}<T s={9} className="a-pop font-serif font-semibold">{g.name}</T>{g.rounds > 1 && <T s={3.4} className="font-serif text-goldhi">第 {state.roundNo} / {g.rounds} 回合</T>}<Divider /><Tally s={5} /></Wrap>
+  if (state.playing) return <Wrap key={`${id}p`}>{head}<T s={9} className="a-pop font-serif font-semibold">{g.name}</T>{g.rounds > 1 && <T s={3.4} className="font-serif text-goldhi">第 {state.roundNo} / {g.rounds} 回合</T>}{state.playingAt && <T s={5} className="font-serif text-goldhi tabular-nums">{clock(now - state.playingAt)}</T>}<Divider /><Tally s={5} /><Top3 now={now} /></Wrap>
   return <Wrap key={id}>{head}<T s={6} className="font-serif font-semibold">{g.name}</T><Tally />
     <div className="text-left" style={{ maxWidth: vw(78) }}>{[...ruleRows(g.ruleText), ...(info ? [['出場', info.who]] : [])].map(([k, v], i) => <div key={i} className="flex border-b border-line" style={{ gap: vw(2), padding: `${vw(1)} 0` }}><T s={2.2} className="font-serif text-goldhi shrink-0 w-[3em]">{k}</T><T s={2.2}>{v}</T></div>)}</div></Wrap>
 }

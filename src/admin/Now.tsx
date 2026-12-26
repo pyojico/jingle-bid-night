@@ -1,11 +1,13 @@
 /** 「而家」：跟住環節自動轉內容，當晚基本上只需要睇呢頁。 */
 import { useState } from 'react'
 import { DEFAULT_AWARDS } from '../lib/defaults'
+import { paidOf, prize, weightsOf } from '../lib/cards'
 import { awardHint, gameDone, gameKind, gamesOf, giftOf, isGolden, photoBoard, photoPhase, podium, roman, sortedPlayers, teamOf, usesDraw, spyBoard, spyPhase, teamWins } from '../lib/logic'
 import { api, useNow, useStore } from '../lib/store'
 import type { Team } from '../lib/types'
 import { secsLeft } from '../lib/ui'
 import { Card, useAdmin } from './Admin'
+import { ItemDropPanel } from './AdminCards'
 import { Auction, Choices, Sealed, Unwrap } from './AdminBids'
 import { PlayerGrid } from './AdminCore'
 import { HuntPanel, ReactionPanel } from './AdminGames'
@@ -22,6 +24,9 @@ export function Now({ toPlayers }: { toPlayers: () => void }) {
   if (p === 'swap' || p === 'chaos_auction') return <Auction key={p} />
   if (p === 'results') return <Awards />
   if (p === 'sealed') return <Sealed />
+  if (p === 'bonus') return <HuntPanel on part="play" />
+  if (p === 'item_drop') return <ItemDropPanel />
+  if (p === 'card') return <Card title="個人卡片"><p>每人手機見到自己張卡，大螢幕係全場排名。叫大家 cap 圖留念 ✦</p></Card>
   return <Unwrap />
 }
 
@@ -60,6 +65,7 @@ function GameNight() {
         <p className="text-sm text-ink2 whitespace-pre-line">{g.ruleText}</p>
         {!solo && !done && <button className={state.playing ? 'btn w-full' : 'btn-gold w-full'} disabled={busy} onClick={() => run(() => api.setPlaying(!state.playing))}>{state.playing ? '返去規則頁' : '開始（手機轉做進行中）'}</button>}
         {solo && !done && <button className={`btn w-full ${state.rulesOpen ? 'btn-on' : ''}`} disabled={busy} onClick={() => run(() => api.setRules(!state.rulesOpen))}>{state.rulesOpen ? '收起規則，開始' : '推規則上手機 + READY'}</button>}
+        {!solo && !state.playing && !done && <button className="btn w-full text-sm" disabled={busy} onClick={() => run(() => api.replaySplit())}>大螢幕播分隊動畫</button>}
         {state.rulesOpen && <p className="text-sm">READY {pids.length - wait.length} / {pids.length}{wait.length ? `，等緊：${wait.map((p) => root.players![p].name).join('、')}` : '，齊人！'}</p>}
         {kind === 'none' && g.rounds > 1 && !done && <div className="flex items-center justify-between gap-2"><button className="btn" aria-label="上一回合" disabled={busy || state.roundNo <= 1} onClick={() => run(() => api.setRoundNo(state.roundNo - 1))}>−</button>
           <span>第 {state.roundNo} / {g.rounds} 回合</span><button className="btn" aria-label="下一回合" disabled={busy || state.roundNo >= g.rounds} onClick={() => run(() => api.setRoundNo(state.roundNo + 1))}>+</button></div>}
@@ -67,6 +73,8 @@ function GameNight() {
       {kind === 'reaction' ? <ReactionPanel on /> : kind === 'quiz' ? <QuizPanel on /> : kind === 'hunt' ? <HuntPanel on part="play" /> : <>
         {kind === 'spy' && !done && <SpyPanel key={root.spy?.run} />}{kind === 'photo' && !done && <PhotoPanel key={root.photo?.run} />}
         {!solo && !done && usesDraw(id, g) && <DrawPanel id={id} />}
+        {!done && weightsOf(root, id).dropEnabled && <Airdrop />}
+        {!solo && !!root.wordBanks?.[id] && <WordCard key={id} text={root.wordBanks[id]} />}
         {(done || !over || over()) && <Result key={`${id}${root.results?.[id]?.attempt ?? 0}`} id={id} solo={solo} init={init?.()} />}</>}
       <div className="grid grid-cols-2 gap-2">
         <button className={`btn ${state.view === 'rank' ? 'btn-on' : ''}`} disabled={busy} onClick={() => run(() => api.setView(state.view === 'rank' ? 'game' : 'rank'))}>大螢幕：{state.view === 'rank' ? '排名' : '遊戲'}</button>
@@ -77,6 +85,16 @@ function GameNight() {
   )
 }
 
+function Airdrop() {
+  const { run, busy, say } = useAdmin()
+  const [pick, setPick] = useState(false), go = (p: string | null) => run(async () => { say(await api.airdrop(p)); setPick(false) })
+  return <Card title="空投特權卡"><div className="grid grid-cols-2 gap-2"><button className="btn" disabled={busy} onClick={() => go(null)}>隨機一個人</button><button className="btn" aria-expanded={pick} onClick={() => setPick(!pick)}>{pick ? '收埋' : '揀人'}</button></div>{pick && <PlayerGrid sel={[]} onTap={(p) => go(p)} />}</Card>
+}
+/** 得 MC 見到嘅詞語；隨機次序，每次開 game 唔同。 */
+function WordCard({ text }: { text: string }) {
+  const [open, setOpen] = useState(false), [l, setL] = useState(() => text.split('\n').filter((x) => x.trim()))
+  return <Card title={`詞語 ${l.length} 個`} right={<button className="btn text-sm" onClick={() => setOpen(!open)}>{open ? '收埋' : '睇（得你見到）'}</button>}>{open && <><ol className="grid grid-cols-2 gap-x-4 gap-y-2 font-serif text-lg">{l.map((w, i) => <li key={w + i}><span className="text-ink3 text-sm mr-2">{i + 1}</span>{w}</li>)}</ol><button className="btn w-full text-sm" onClick={() => setL([...l].map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x))}>洗亂次序</button></>}</Card>
+}
 function DrawPanel({ id }: { id: string }) {
   const { root, state } = useStore()
   const { run, busy, ask } = useAdmin()
@@ -104,15 +122,15 @@ function Result({ id, solo, init }: { id: string; solo: boolean; init?: Record<s
   const [edit, setWin] = useState<Record<string, number> | null>(null), win = edit ?? init ?? {}, [dbl, setDbl] = useState(isGolden(id, g))
   if (x?.ts) return (
     <Card title="結果 ✦">
-      {x.team ? <p className="font-serif text-xl">{x.team === 'tie' ? '打和，冇派幣' : `${x.team === 'red' ? '紅' : '白'}隊贏，每人 +40`}</p>
-        : <ul className="divide-y divide-line">{Object.entries(x.win ?? {}).sort((a, b) => a[1] - b[1]).map(([p, k]) => <li key={p} className="flex justify-between py-2"><span><span className="font-serif text-goldhi mr-3">{roman(k)}</span>{nm(p)}</span><span className="text-goldhi font-serif">+{[50, 30, 20][k - 1] * (x.mult ?? 1)}</span></li>)}</ul>}
+      {x.team ? <p className="font-serif text-xl">{x.team === 'tie' ? '打和，冇派幣' : `${x.team === 'red' ? '紅' : '白'}隊贏，每人 +${prize(root, id, 1)}`}</p>
+        : <ul className="divide-y divide-line">{Object.entries(x.win ?? {}).sort((a, b) => a[1] - b[1]).map(([p, k]) => <li key={p} className="flex justify-between py-2"><span><span className="font-serif text-goldhi mr-3">{roman(k)}</span>{nm(p)}</span><span className="text-goldhi font-serif">+{paidOf(root, x.ids, p) ?? prize(root, id, k) * (x.mult ?? 1)}</span></li>)}</ul>}
       <button className="btn w-full text-sm" disabled={busy} onClick={() => ask('撤回今局結果？派咗嘅幣會退返。', () => api.undoGame(id), '已撤回')}>撤回，重新揀</button>
     </Card>)
   if (!solo) {
     const go = (t: Team | 'tie', label: string) => ask(`${label}？`, () => api.settleGame(t), '搞掂')
     return <Card title="邊隊贏？"><div className="grid grid-cols-2 gap-2">
-      <button className="btn !min-h-[72px] text-xl !bg-redbg !text-redfg" disabled={busy} onClick={() => go('red', '紅隊贏，每人 +40')}>紅隊贏</button>
-      <button className="btn !min-h-[72px] text-xl !bg-whitebg !text-whitefg" disabled={busy} onClick={() => go('white', '白隊贏，每人 +40')}>白隊贏</button></div>
+      <button className="btn !min-h-[72px] text-xl !bg-redbg !text-redfg" disabled={busy} onClick={() => go('red', `紅隊贏，每人 +${prize(root, id, 1)}`)}>紅隊贏</button>
+      <button className="btn !min-h-[72px] text-xl !bg-whitebg !text-whitefg" disabled={busy} onClick={() => go('white', `白隊贏，每人 +${prize(root, id, 1)}`)}>白隊贏</button></div>
       <button className="btn w-full text-sm" disabled={busy} onClick={() => go('tie', '打和，唔派幣')}>打和，唔派幣</button></Card>
   }
   const next = [1, 2, 3].find((k) => !Object.values(win).includes(k)) ?? 3, mult = dbl ? 2 : 1
@@ -124,7 +142,7 @@ function Result({ id, solo, init }: { id: string; solo: boolean; init?: Record<s
       {init && <p className="text-sm text-goldhi">已經按分數填好，可以改。</p>}
       <p className="text-sm text-ink2">順住撳第 I、II、III 名；再撳就轉名次，同分可以同名次。</p>
       <PlayerGrid sel={Object.keys(win)} onTap={tap} mark={(p) => (win[p] ? roman(win[p]) : undefined)} />
-      <button className="btn-gold w-full" disabled={busy || !rows.length} onClick={() => ask(`派幣？\n${rows.map(([p, k]) => `${roman(k)} ${nm(p)} +${[50, 30, 20][k - 1] * mult}`).join('\n')}`, () => api.settleGame(win, mult), '派咗')}>派幣{rows.length ? `（${rows.length} 人）` : ''}</button>
+      <button className="btn-gold w-full" disabled={busy || !rows.length} onClick={() => ask(`派幣？\n${rows.map(([p, k]) => `${roman(k)} ${nm(p)} +${prize(root, id, k) * mult}${root.players?.[p]?.activeMultiplier ? `（倍數卡 ×${root.players[p].activeMultiplier!.value}）` : ''}`).join('\n')}`, () => api.settleGame(win, mult), '派咗')}>派幣{rows.length ? `（${rows.length} 人）` : ''}</button>
     </Card>
   )
 }

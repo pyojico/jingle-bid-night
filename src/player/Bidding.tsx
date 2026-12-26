@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { choiceText } from '../lib/defaults'
+import { bag, CARDS, cardBlock, hasXray, holds } from '../lib/cards'
 import { choiceStatus, eligible, wonGift } from '../lib/logic'
 import { api, useStore } from '../lib/store'
 import type { Opt } from '../lib/types'
@@ -100,7 +101,18 @@ export function SealedPage({ pid, now }: { pid: string; now: number }) {
       <div className="flex items-end justify-between font-serif"><span className="text-5xl text-goldhi">#{rd.giftNo}</span>
         {rd.status === 'bidding' && <span role="timer" className={`text-4xl tabular-nums ${left <= 5 ? 'text-redfg' : ''}`}>{left}</span>}</div>
       <p className="font-serif text-2xl">{g?.adjectives.join(' · ')}</p><Divider />
-      {body}<Msg msg={msg} />
+      {body}
+      {rd.status === 'bidding' && hasXray(root, pid) && <p className="card btn-on p-3 text-center">透視：已出價 <span className="font-serif text-xl">{Object.values(rd.bids ?? {}).filter((b) => b.amount > 0).length}</span> 人</p>}
+      {rd.status === 'bidding' && left > 0 && <QuickCards pid={pid} now={now} run={run} busy={busy} />}
+      <Msg msg={msg} />
     </div>
   )
+}
+/** 投標中即時用得嘅卡，唔使走去錢包搵。 */
+function QuickCards({ pid, now, run, busy }: { pid: string; now: number; run: (f: () => unknown, ok?: string) => Promise<boolean>; busy: boolean }) {
+  const { root } = useStore()
+  const l = bag(root.players?.[pid]).filter(([, c]) => ['minus_time', 'plus_time', 'xray'].includes(c.cardId)), one = l.filter(([, c], i) => l.findIndex(([, x]) => x.cardId === c.cardId) === i)
+  if (!one.length && !holds(root, pid, 'priority')) return null
+  return <div className="space-y-2">{one.length > 0 && <><p className="text-sm text-ink2 text-center">即刻用卡</p><div className="flex justify-center gap-2">{one.map(([iid, c]) => <button key={iid} className="btn" disabled={busy || !!cardBlock(root, pid, iid, now)} onClick={() => run(() => api.useCard(pid, iid), `用咗${CARDS[c.cardId].name}`)}>{CARDS[c.cardId].name}</button>)}</div></>}
+    {holds(root, pid, 'priority') && <p className="text-sm text-goldhi text-center">你有優先特權：平手自動贏</p>}</div>
 }
