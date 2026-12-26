@@ -45,7 +45,7 @@ export function PersonalCard({ pid, p, now }: { pid: string; p: Player; now: num
   const rank = ranking(root, now, earned).find((x) => x.pid === pid)?.rank ?? 0, w = wonGift(root, pid), g = giftOf(root, pid)
   const wins = gamesOf(root, 'individual').filter(([id]) => root.results?.[id]?.win?.[pid]).map(([id, x]) => `${x.name} ${roman(root.results![id].win![pid])}`)
   const awards = Object.values(root.awards ?? {}).filter((a) => a.openAt && now >= a.openAt && a.ids?.[pid]).map((a) => a.name)
-  const picks = [1, 2, 3].map((n) => { const o = root.choices?.[`c${n}`]?.result?.options[pid]; return o ? choiceText(n, config.choice2Threshold)[o].title : null }).filter(Boolean)
+  const picks = [1, 2, 3].map((n) => { const o = root.choices?.[`c${n}`]?.result?.options?.[pid]; return o ? choiceText(n, config.choice2Threshold)[o].title : null }).filter(Boolean)
   const row = (k: string, v?: string | false | null) => v && <div className="flex gap-4 py-3"><dt className="text-ink2 w-20 shrink-0 text-sm pt-0.5">{k}</dt><dd className="flex-1">{v}</dd></div>
   return (
     <div className="my-auto a-fade relative overflow-hidden rounded-card border border-gold p-6 space-y-6 bg-card" style={themeBg(p)}>

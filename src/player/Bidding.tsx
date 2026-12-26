@@ -16,7 +16,7 @@ export function ChoicePage({ n, pid, now }: { n: 1 | 2 | 3; pid: string; now: nu
   const head = <div className="text-center space-y-2"><p className="en text-xs text-gold">Choice {['', 'I', 'II', 'III'][n]}</p><h2 className="font-serif text-3xl">{text.title}</h2></div>
 
   if (status === 'revealed') {
-    const r = c!.result!, shown = now >= (r.flips[pid] ?? r.revealedAt), o = r.options[pid], pay = r.payouts[pid] ?? 0
+    const r = c!.result!, shown = now >= (r.flips?.[pid] ?? r.revealedAt), o = r.options?.[pid], pay = r.payouts?.[pid] ?? 0
     return (
       <div className="my-auto text-center space-y-6">{head}
         {!shown ? <p className="text-ink2">(◎_◎;) 揭曉緊，睇大螢幕…</p> : (

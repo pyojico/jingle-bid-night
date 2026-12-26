@@ -28,7 +28,7 @@ export default function Profile({ pid, p, now, onClose, toLook }: { pid: string;
       {won && now >= (won[1].soldAt ?? 0) && <section><H>我投得</H><p className="card p-4 font-serif text-xl">#{won[0]} <span className="text-ink2">◈ {won[1].price}</span></p></section>}
       <section><H>2 選 1</H><ul className="card divide-y divide-line">
         {[1, 2, 3].map((n) => {
-          const c = root.choices?.[`c${n}`], r = c?.result, done = r && now >= (r.flips[pid] ?? 0), o = (done ? r.options[pid] : undefined) ?? c?.picks?.[pid]?.option, v = r?.payouts[pid] ?? 0
+          const c = root.choices?.[`c${n}`], r = c?.result, done = r && now >= (r.flips?.[pid] ?? 0), o = (done ? r.options?.[pid] : undefined) ?? c?.picks?.[pid]?.option, v = r?.payouts?.[pid] ?? 0
           return <li key={n} className="flex justify-between p-3"><span className="text-ink2">#{n}</span><span>{o ? choiceText(n, config.choice2Threshold)[o].title : '—'}</span><span className="text-goldhi font-serif">{done ? `${v < 0 ? '−' : '+'}${Math.abs(v)}` : '未揭曉'}</span></li>
         })}</ul></section>
       {/* 暗拍期間唔顯示排名 */}

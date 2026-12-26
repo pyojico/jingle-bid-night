@@ -73,7 +73,7 @@ export function Choices({ fixed }: { fixed?: number }) {
           <p className="text-sm">頭 {top.length} 人 · 尾 {bottom.length} 人</p></>}
         {s === 'closed' && <button className="btn-gold w-full" disabled={busy || (tab === 1 && (!top.length || !bottom.length))} onClick={() => ask(`揭曉同派幣？${tab === 1 ? `\n頭：${top.map((p) => root.players![p].name).join('、')}\n尾：${bottom.map((p) => root.players![p].name).join('、')}` : ''}`, () => api.revealChoice(tab, top, bottom), '揭曉緊')}>揭曉 + 派幣</button>}
         {s === 'revealed' && <>
-          <p>{c!.result!.outcome}</p><ul className="text-sm divide-y divide-line">{pids.filter((p) => p in c!.result!.payouts).map((p) => { const o = c!.result!.options[p], v = c!.result!.payouts[p]; return <li key={p} className="flex justify-between py-1.5"><span>{root.players![p].name}</span><span>{o ? text[o].title : '冇揀'} {c!.result!.cards?.[p] ?? ''}</span><span className="text-goldhi">{v > 0 ? '+' : ''}{v}</span></li> })}</ul>
+          <p>{c!.result!.outcome}</p><ul className="text-sm divide-y divide-line">{pids.filter((p) => c!.result!.payouts?.[p] !== undefined).map((p) => { const o = c!.result!.options?.[p], v = c!.result!.payouts?.[p] ?? 0; return <li key={p} className="flex justify-between py-1.5"><span>{root.players![p].name}</span><span>{o ? text[o].title : '冇揀'} {c!.result!.cards?.[p] ?? ''}</span><span className="text-goldhi">{v > 0 ? '+' : ''}{v}</span></li> })}</ul>
           <button className="btn w-full" disabled={busy} onClick={() => ask('撤回揭曉？派咗嘅幣會退返，可以重新揭曉。', () => api.undoReveal(tab), '已撤回')}>撤回揭曉</button></>}
       </Card>
     </>

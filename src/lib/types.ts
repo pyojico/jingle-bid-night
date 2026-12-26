@@ -49,7 +49,8 @@ export interface Gift {
 export type Opt = 'A' | 'B'
 export interface ChoiceResult {
   revealedAt: number; outcome: string
-  options: Map<Opt>; payouts: Map<number>; cards?: Map<string>; flips: Map<number>
+  // RTDB 唔儲空 object：冇人揀 / 冇玩家嗰陣，呢幾欄會成欄唔見
+  options?: Map<Opt>; payouts?: Map<number>; cards?: Map<string>; flips?: Map<number>
 }
 export interface Choice {
   openedAt?: number; closesAt?: number | null; discussUntil?: number | null; attempt?: number
@@ -105,7 +106,7 @@ export interface Quiz {
 /** 誰是臥底：一條題目 = 兩首歌；開始嗰下先抽邊首係臥底歌。 */
 export interface SpyTopic { name: string; a: Song; b: Song; order: number }
 /** a = 大隊首歌，b = 臥底首歌。 */
-export interface SpyRound { dancers: Map<true>; topicId?: string; topic?: string; a?: Song; b?: Song; spy?: string }
+export interface SpyRound { dancers?: Map<true>; topicId?: string; topic?: string; a?: Song; b?: Song; spy?: string }
 export interface Spy {
   run: string; gameId?: string | null; round: number; key: string; rounds: Map<SpyRound>
   startAt?: number | null; endsAt?: number | null; voteEndsAt?: number | null

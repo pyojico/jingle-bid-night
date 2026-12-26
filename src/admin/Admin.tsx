@@ -15,7 +15,7 @@ import { Now } from './Now'
 import { useAutoCash } from '../player/Games'
 
 interface Ctx { run: (f: () => unknown, ok?: string) => Promise<boolean>; busy: boolean; ask: (text: string, f: () => unknown, ok?: string) => void; say: (t: string, bad?: boolean) => void }
-const C = createContext<Ctx>(null as any)
+export const C = createContext<Ctx>(null as any)
 export const useAdmin = () => useContext(C)
 export const Card = ({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) => (
   <section className="card p-4 space-y-3">{title && <div className="flex items-center justify-between gap-2"><h2 className="font-serif text-lg text-goldhi">{title}</h2>{right}</div>}{children}</section>

@@ -145,11 +145,11 @@ function Choice({ n, now }: { n: 1 | 2 | 3; now: number }) {
   const { root, config, state } = useStore()
   const c = root.choices?.[`c${n}`], s = choiceStatus(c, now), text = choiceText(n, config.choice2Threshold), all = sortedPlayers(root)
   if (s === 'revealed') {
-    const r = c!.result!, rows = all.filter(([pid]) => r.flips[pid]).sort((a, b) => r.flips[a[0]] - r.flips[b[0]]), done = rows.every(([pid]) => now >= r.flips[pid])
+    const r = c!.result!, flips = r.flips ?? {}, rows = all.filter(([pid]) => flips[pid]).sort((a, b) => flips[a[0]] - flips[b[0]]), done = rows.every(([pid]) => now >= flips[pid])
     return (
       <div className="h-full flex flex-col justify-center items-center" style={{ gap: vw(2.2) }}><En>Choice {roman(n)}</En><T s={3.6} className="font-serif" >{done ? r.outcome : text.title}</T>
         <div className="grid grid-cols-5 w-full" style={{ gap: vw(1.4) }}>{rows.map(([pid, p], i) => {
-          const at = r.flips[pid], open = now >= at, prev = i ? r.flips[rows[i - 1][0]] : r.revealedAt, card = r.cards?.[pid], drawing = !open && card && now >= prev, o = r.options[pid], v = r.payouts[pid] ?? 0
+          const at = flips[pid], open = now >= at, prev = i ? flips[rows[i - 1][0]] : r.revealedAt, card = r.cards?.[pid], drawing = !open && card && now >= prev, o = r.options?.[pid], v = r.payouts?.[pid] ?? 0
           return <div key={pid} className={`card flex flex-col items-center justify-center ${drawing ? 'a-shuffle border-gold' : ''}`} style={{ gap: vw(0.7), height: vw(15) }}>
             <Av p={p} s={3.6} dim={!open} /><T s={1.5} className="font-serif">{p.name}</T>
             {open ? <div className="a-flip text-center"><T s={2}>{o ? text[o].title : '冇揀'}{card ? ` ${card}` : ''}</T><T s={2.4} className="font-serif text-goldhi">{v < 0 ? '−' : '+'}{Math.abs(v)}</T></div>

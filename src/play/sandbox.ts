@@ -151,7 +151,7 @@ export const botSound = () => { bots().forEach((b) => { void api.soundOk(b) }) }
 export const botSpySound = () => { bots().forEach((b) => { void api.soundSpy(b) }) }
 /** 停歌之後先投；一半機會投中。 */
 export const botVote = () => timers((later) => {
-  const s = getRoot().spy!, k = s.key, rd = s.rounds[k], ds = Object.keys(rd.dancers)
+  const s = getRoot().spy!, k = s.key, rd = s.rounds[k], ds = Object.keys(rd.dancers ?? {})
   for (const b of spyVoters(getRoot(), k).filter((p) => p !== ME)) { const ms = between(1500, 9000); later(s.endsAt! + ms, () => api.voteSpy(k, b, Math.random() < 0.5 ? rd.spy! : mix(ds)[0], ms)) }
 })
 /** 今輪用邊條題目：順次序。 */

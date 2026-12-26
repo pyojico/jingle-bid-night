@@ -166,7 +166,7 @@ function PlayerLog({ pid }: { pid: string }) {
   return <div className="space-y-4 text-sm">
     <p><span className="text-ink2">特權卡：</span>{bag(p).map(([, c]) => CARDS[c.cardId].name).join('、') || '冇'}{p?.activeMultiplier && `（×${p.activeMultiplier.value} 生效緊）`}</p>
     <p><span className="text-ink2">用過：</span>{Object.values(root.cardUses ?? {}).filter((u) => u.pid === pid && u.status === 'done').map((u) => CARDS[u.cardId].name).join('、') || '冇'}</p>
-    <ul>{[1, 2, 3].map((n) => { const c = root.choices?.[`c${n}`], o = c?.result?.options[pid] ?? c?.picks?.[pid]?.option, v = c?.result?.payouts[pid]; return <li key={n} className="flex justify-between py-1"><span className="text-ink2">2 選 1 #{n}</span><span>{o ? choiceText(n, config.choice2Threshold)[o].title : '—'} {v !== undefined && <span className="font-serif text-goldhi">{v > 0 ? '+' : ''}{v}</span>}</span></li> })}</ul>
+    <ul>{[1, 2, 3].map((n) => { const c = root.choices?.[`c${n}`], o = c?.result?.options?.[pid] ?? c?.picks?.[pid]?.option, v = c?.result?.payouts?.[pid]; return <li key={n} className="flex justify-between py-1"><span className="text-ink2">2 選 1 #{n}</span><span>{o ? choiceText(n, config.choice2Threshold)[o].title : '—'} {v !== undefined && <span className="font-serif text-goldhi">{v > 0 ? '+' : ''}{v}</span>}</span></li> })}</ul>
     <ul className="divide-y divide-line">{log.map(([id, e]) => <li key={id} className={`flex justify-between gap-3 py-1.5 ${e.undone ? 'line-through text-ink3' : ''}`}><span>{e.reason}</span><span className="font-serif text-goldhi">{e.amount > 0 ? '+' : ''}{e.amount}</span></li>)}</ul></div>
 }
 
